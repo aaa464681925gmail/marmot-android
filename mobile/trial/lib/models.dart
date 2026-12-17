@@ -1,0 +1,322 @@
+// Yamabiko Android client — node and metrics models.
+//
+// A node is one tsubasa exit: name, server (host:port), the connection key
+// (password) and the transport options the iOS client's node form exposes.
+
+import 'dart:convert';
+
+/// How destinations are sorted onto the direct path or the tunnel.
+enum SplitMode { rule, global }
+
+String _normTransport(String? v) {
+  switch ((v ?? '').trim().toLowerCase()) {
+    case 'udp':
+      return 'udp';
+    case 'tcp':
+      return 'tcp';
+    case 'auto':
+      return 'auto';
+    default:
+      return 'auto';
+  }
+}
+
+class NodeConfig {
+  final String name;
+  final String server; // host:port
+  final String password;
+  final String tunAddr; // 内网地址, "" = leave to the core's default
+  final int mtu; // 0 = leave to the core's default
+  final bool obfs; // 伪装协议 on
+  final String obfsPrefix; // 'none' (QUIC) | 'tls'
+  final int paths; // 多路径并发
+  final String transport; // udp | tcp | auto
+  final String hop; // 端口跳跃, e.g. "15000-15999"
+  final int hopInterval; // 端口跳跃 interval in seconds
+  final bool fec; // FEC on
+  final String sni; // TLS 域名 (SNI), "" = none
+
+  const NodeConfig({
+    required this.name,
+    required this.server,
+    required this.password,
+    this.tunAddr = '',
+    this.mtu = 0,
+    this.obfs = true,
+    this.obfsPrefix = 'none',
+    this.paths = 4,
+    this.transport = 'auto',
+    this.hop = '',
+    this.hopInterval = 30,
+    this.fec = true,
+    this.sni = '',
+  });
+
+  /// The small tags under the name on the run page.
+  List<String> get featureTags {
+    final t = <String>[];
+    if (obfs) t.add(obfsPrefix == 'tls' ? 'TLS 伪装' : 'QUIC 伪装');
+    if (paths > 1) t.add('$paths 路并发');
+    if (hop.isNotEmpty) t.add('端口跳跃');
+    return t;
+  }
+
+  /// The inclusive (low, high) port range of 端口跳跃, or null when it is
+  /// unset or not a valid 「低-高」 range.
+  (int, int)? get hopRange {
+    final m = RegExp(r'^\s*(\d{1,5})\s*-\s*(\d{1,5})\s*$').firstMatch(hop);
+    if (m == null) return null;
+    final lo = int.parse(m.group(1)!);
+    final hi = int.parse(m.group(2)!);
+    if (lo < 1 || hi > 65535 || lo >= hi) return null;
+    return (lo, hi);
+  }
+
+  /// [server] with its port replaced by [port]; the host part is kept as
+  /// written (IPv6 brackets included).
+  String serverAt(int port) {
+    final i = server.lastIndexOf(':');
+    if (i <= 0) return server;
+    return '${server.substring(0, i)}:$port';
+  }
+
+  /// Parses `tsubasa://密钥@主机:端口?obfs=quic&hop=15000-15999&sni=域名#名称`.
+  static NodeConfig? fromLink(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty || !s.toLowerCase().startsWith('tsubasa://')) return null;
+    final u = Uri.tryParse(s);
+    if (u == null || u.scheme.toLowerCase() != 'tsubasa') return null;
+    if (u.host.isEmpty || !u.hasPort) return null;
+
+    // Uri.userInfo is percent-encoded; the key is whatever the server uses.
+    var pw = u.userInfo;
+    try {
+      pw = Uri.decodeComponent(pw);
+    } catch (_) {}
+
+    final q = u.queryParameters;
+    final obfsRaw = (q['obfs'] ?? 'quic').toLowerCase();
+    String name;
+    try {
+      name = Uri.decodeComponent(u.fragment).trim();
+    } catch (_) {
+      name = u.fragment.trim();
+    }
+    final host = u.host.contains(':') ? '[${u.host}]' : u.host;
+
+    return NodeConfig(
+      name: name.isEmpty ? u.host : name,
+      server: '$host:${u.port}',
+      password: pw,
+      obfs:
+          !(obfsRaw == 'none' ||
+              obfsRaw == 'off' ||
+              obfsRaw == 'false' ||
+              obfsRaw == '0'),
+      obfsPrefix: obfsRaw == 'tls' ? 'tls' : 'none',
+      paths: (int.tryParse(q['paths'] ?? '') ?? 4).clamp(1, 8),
+      transport: _normTransport(q['transport']),
+      hop: (q['hop'] ?? '').trim(),
+      fec: (q['fec'] ?? 'true').toLowerCase() != 'false',
+      sni: (q['sni'] ?? '').trim(),
+      tunAddr: (q['tun'] ?? q['tunAddr'] ?? '').trim(),
+    );
+  }
+
+  /// The share link for this node (the reverse of [fromLink]).
+  String toLink() {
+    final i = server.lastIndexOf(':');
+    final host = i > 0
+        ? server.substring(0, i).replaceAll('[', '').replaceAll(']', '')
+        : server;
+    final port = i > 0 ? int.tryParse(server.substring(i + 1)) : null;
+    final q = <String, String>{};
+    q['obfs'] = obfs ? (obfsPrefix == 'tls' ? 'tls' : 'quic') : 'none';
+    if (transport != 'auto') q['transport'] = transport;
+    if (paths != 4) q['paths'] = '$paths';
+    if (hop.isNotEmpty) q['hop'] = hop;
+    if (sni.isNotEmpty) q['sni'] = sni;
+    if (!fec) q['fec'] = 'false';
+    if (tunAddr.isNotEmpty) q['tun'] = tunAddr;
+    return Uri(
+      scheme: 'tsubasa',
+      userInfo: Uri.encodeComponent(password),
+      host: host,
+      port: port,
+      queryParameters: q.isEmpty ? null : q,
+      fragment: name,
+    ).toString();
+  }
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'server': server,
+    'password': password,
+    'tunAddr': tunAddr,
+    'mtu': mtu,
+    'obfs': obfs,
+    'obfsPrefix': obfsPrefix,
+    'paths': paths,
+    'transport': transport,
+    'hop': hop,
+    'hopInterval': hopInterval,
+    'fec': fec,
+    'sni': sni,
+  };
+
+  factory NodeConfig.fromJson(Map<String, dynamic> j) => NodeConfig(
+    name: j['name'] as String? ?? '',
+    server: j['server'] as String? ?? '',
+    password: j['password'] as String? ?? '',
+    tunAddr: j['tunAddr'] as String? ?? '',
+    mtu: (j['mtu'] as num?)?.toInt() ?? 0,
+    obfs: j['obfs'] as bool? ?? true,
+    obfsPrefix: j['obfsPrefix'] as String? ?? 'none',
+    paths: (j['paths'] as num?)?.toInt() ?? 4,
+    transport: _normTransport(j['transport'] as String?),
+    hop: j['hop'] as String? ?? '',
+    hopInterval: (j['hopInterval'] as num?)?.toInt() ?? 30,
+    fec: j['fec'] as bool? ?? true,
+    sni: j['sni'] as String? ?? '',
+  );
+
+  NodeConfig copyWith({
+    String? name,
+    String? server,
+    String? password,
+    String? tunAddr,
+    int? mtu,
+    bool? obfs,
+    String? obfsPrefix,
+    int? paths,
+    String? transport,
+    String? hop,
+    int? hopInterval,
+    bool? fec,
+    String? sni,
+  }) => NodeConfig(
+    name: name ?? this.name,
+    server: server ?? this.server,
+    password: password ?? this.password,
+    tunAddr: tunAddr ?? this.tunAddr,
+    mtu: mtu ?? this.mtu,
+    obfs: obfs ?? this.obfs,
+    obfsPrefix: obfsPrefix ?? this.obfsPrefix,
+    paths: paths ?? this.paths,
+    transport: transport ?? this.transport,
+    hop: hop ?? this.hop,
+    hopInterval: hopInterval ?? this.hopInterval,
+    fec: fec ?? this.fec,
+    sni: sni ?? this.sni,
+  );
+}
+
+/// One path's measurement, from the metrics endpoint's `hops` array.
+class HopStat {
+  final int hop;
+  final double minRttMs;
+  final double lossPct;
+  final double btlBwMbps;
+  const HopStat({
+    required this.hop,
+    required this.minRttMs,
+    required this.lossPct,
+    required this.btlBwMbps,
+  });
+
+  factory HopStat.fromJson(Map<String, dynamic> j) => HopStat(
+    hop: (j['hop'] as num?)?.toInt() ?? 0,
+    minRttMs: (j['min_rtt_ms'] as num?)?.toDouble() ?? 0,
+    lossPct: (j['loss_pct'] as num?)?.toDouble() ?? 0,
+    btlBwMbps: (j['btlbw_mbps'] as num?)?.toDouble() ?? 0,
+  );
+}
+
+/// One snapshot of the metrics endpoint (`GET /` on the metrics listener).
+class StatsSnapshot {
+  final double rttMs;
+  final double minRttMs;
+  final double btlBwMbps;
+  final double lossPct; // residual loss after FEC, percent
+  final int delivered;
+  final int recovered; // packets FEC rebuilt
+  final int bytesUp;
+  final int bytesDown;
+  final bool secured;
+  final int maxWire; // largest wire packet seen, bytes (PMTU)
+  final List<HopStat> hops;
+  final DateTime at;
+
+  const StatsSnapshot({
+    required this.rttMs,
+    required this.minRttMs,
+    required this.btlBwMbps,
+    required this.lossPct,
+    required this.delivered,
+    required this.recovered,
+    required this.bytesUp,
+    required this.bytesDown,
+    required this.secured,
+    this.maxWire = 0,
+    required this.hops,
+    required this.at,
+  });
+
+  factory StatsSnapshot.fromJson(Map<String, dynamic> j) {
+    final hopsRaw = j['hops'];
+    final hops = <HopStat>[];
+    if (hopsRaw is List) {
+      for (final h in hopsRaw) {
+        if (h is Map<String, dynamic>) hops.add(HopStat.fromJson(h));
+      }
+    }
+    return StatsSnapshot(
+      rttMs: (j['rtt_ms'] as num?)?.toDouble() ?? 0,
+      minRttMs: (j['min_rtt_ms'] as num?)?.toDouble() ?? 0,
+      btlBwMbps: (j['btlbw_mbps'] as num?)?.toDouble() ?? 0,
+      lossPct: (j['loss_pct'] as num?)?.toDouble() ?? 0,
+      delivered: (j['delivered'] as num?)?.toInt() ?? 0,
+      recovered: (j['recovered'] as num?)?.toInt() ?? 0,
+      bytesUp: (j['bytes_up'] as num?)?.toInt() ?? 0,
+      bytesDown: (j['bytes_down'] as num?)?.toInt() ?? 0,
+      secured: j['secured'] as bool? ?? false,
+      maxWire: (j['max_wire'] as num?)?.toInt() ?? 0,
+      hops: hops,
+      at: DateTime.now(),
+    );
+  }
+
+  /// A 0..100 link-quality score from residual loss and RTT, the figure the
+  /// run page shows as 「N 分」. Lower loss and lower RTT score higher.
+  int get score {
+    if (lossPct <= 0 && rttMs <= 0) return 0;
+    final lossPart = (1 - (lossPct / 5.0)).clamp(0.0, 1.0);
+    final rttPart = (1 - (rttMs / 400.0)).clamp(0.0, 1.0);
+    return ((0.6 * lossPart + 0.4 * rttPart) * 100).clamp(0, 100).round();
+  }
+
+  /// e.g. "UDP+BBR": the wire protocol and the stream congestion control.
+  String get transportChannel => 'UDP+BBR';
+
+  /// The letter grade beside the score: A at 90+, B at 80+, C at 70+,
+  /// D at 60+, E below that.
+  String get grade {
+    final s = score;
+    if (s >= 90) return 'A';
+    if (s >= 80) return 'B';
+    if (s >= 70) return 'C';
+    if (s >= 60) return 'D';
+    return 'E';
+  }
+
+  /// RTT over the minimum: how far the path swings around its floor.
+  int get jitterMs => (rttMs - minRttMs).clamp(0, 99999).round();
+
+  static StatsSnapshot? tryDecode(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is Map<String, dynamic>) return StatsSnapshot.fromJson(j);
+    } catch (_) {}
+    return null;
+  }
+}

@@ -1,0 +1,228 @@
+// Yamabiko Android client — the 节点 (nodes) page.
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../app_state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'import_page.dart';
+import 'node_edit_page.dart';
+
+class NodesPage extends StatelessWidget {
+  const NodesPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: AppState.instance,
+      builder: (context, _) {
+        final s = AppState.instance;
+        return SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PageHeader(
+                title: '节点',
+                trailing: PopupMenuButton<String>(
+                  icon: Icon(Icons.add, color: YamabikoColors.green, size: 26),
+                  tooltip: '',
+                  onSelected: (v) {
+                    if (v == 'import') {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ImportNodePage(),
+                        ),
+                      );
+                    } else {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const NodeEditPage(),
+                        ),
+                      );
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(
+                      value: 'import',
+                      child: Text('导入 tsubasa:// 链接'),
+                    ),
+                    PopupMenuItem(value: 'manual', child: Text('手动添加节点')),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: s.nodes.isEmpty
+                    ? const _EmptyNodes()
+                    : ListView(
+                        padding: const EdgeInsets.only(bottom: 24),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 4, 22, 6),
+                            child: Text(
+                              '已保存节点（${s.nodes.length}）',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: YamabikoColors.greyText,
+                              ),
+                            ),
+                          ),
+                          AppCard(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < s.nodes.length; i++) ...[
+                                  if (i > 0)
+                                    const Divider(
+                                      height: 1,
+                                      indent: 16,
+                                      endIndent: 16,
+                                    ),
+                                  _NodeRow(s: s, index: i),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(22, 12, 22, 0),
+                            child: Text(
+                              '轻点选择节点，左滑可删除，或点击操作按钮复制分享链接与编辑参数。',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: YamabikoColors.greyText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _EmptyNodes extends StatelessWidget {
+  const _EmptyNodes();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.dns_outlined, size: 44, color: YamabikoColors.greyText),
+          SizedBox(height: 12),
+          Text(
+            '尚未添加节点',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: 6),
+          Text('导入链接或手动添加', style: TextStyle(color: YamabikoColors.greyText)),
+        ],
+      ),
+    );
+  }
+}
+
+class _NodeRow extends StatelessWidget {
+  final AppState s;
+  final int index;
+  const _NodeRow({required this.s, required this.index});
+
+  @override
+  Widget build(BuildContext context) {
+    final n = s.nodes[index];
+    final active = index == s.activeIndex;
+    final tag = n.obfsPrefix == 'tls' ? 'TLS' : 'QUIC';
+    return Dismissible(
+      key: ValueKey('node-$index-${n.server}-${n.name}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: YamabikoColors.red,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: const Icon(Icons.delete_outline, color: Colors.white),
+      ),
+      onDismissed: (_) => s.removeNode(index),
+      child: InkWell(
+        onTap: () => s.setActive(index),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          child: Row(
+            children: [
+              Icon(
+                active ? Icons.check_circle : Icons.radio_button_unchecked,
+                size: 20,
+                color: active ? YamabikoColors.green : YamabikoColors.greyText,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            n.name,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        FeatureTag(tag, green: true),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      n.server,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        color: YamabikoColors.greyText,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: '复制节点链接',
+                icon: const Icon(
+                  Icons.copy,
+                  size: 18,
+                  color: YamabikoColors.greyText,
+                ),
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: n.toLink())),
+              ),
+              IconButton(
+                tooltip: '编辑参数',
+                icon: const Icon(
+                  Icons.tune,
+                  size: 18,
+                  color: YamabikoColors.greyText,
+                ),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NodeEditPage(index: index, existing: n),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
