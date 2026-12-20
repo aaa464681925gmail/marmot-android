@@ -1,22 +1,22 @@
 {
-  "version": "2.9.12",
-  "notes": "2.9.12: 修复连接后空闲状态 TUN 读循环空转（一个核 100% → 约 6%）：改用 poll 睡眠等包；液体玻璃动画 15→8fps，20 秒无触摸自动休眠，退后台停表",
-  "publishedAt": "2026-12-20T05:18:53Z",
+  "version": "2.9.13",
+  "notes": "2.9.13: 上游 300.04 核心（route.domestic 国家路由、按地址的列表与刷新、IPv6 隧道、-client-to-client 等）+ 设备端修复",
+  "publishedAt": "2026-12-20T11:11:12Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.12.apk",
-      "size": 32098351,
-      "sha256": "59dbb928bccd14f3d992650694f0a3aac4e95c86bf4bd851ce83e7c4ac33d8e5"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.13.apk",
+      "size": 32802159,
+      "sha256": "77e8d3040519530776d5e6a690f1a8ba15bd19416870c6b088192982e17ff749"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.12.apk",
-      "size": 29537321,
-      "sha256": "8775361a77ce7469522ab819f13f09eca648d523e481d7e115834b4949a29978"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.13.apk",
+      "size": 30242709,
+      "sha256": "cd56e9058490351f6b0bd144f60dfd7eea240fe27ce28a2899d65b140aaa838b"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.12.apk",
-      "size": 34344484,
-      "sha256": "fa8e4ef28ae8607b6f5106c4959aca2abddc4b798caf5a5e2f75065d53a5ca1b"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.13.apk",
+      "size": 35061316,
+      "sha256": "47004c0b9e04ae227bd916c0a8420fa046c24ea02c7ac8e939d70c615878c06b"
     }
   }
 }
