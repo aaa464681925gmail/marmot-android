@@ -1,22 +1,22 @@
 {
-  "version": "2.9.9",
-  "notes": "2.9.9: 上游 rc.3 重建（修复测速后连接卡死：reset 流不再占满窗口）；FEC min=0——线路无丢包时修复包从 1/16 降到约 1/100，下载更快",
-  "publishedAt": "2026-12-19T18:53:25Z",
+  "version": "2.9.10",
+  "notes": "2.9.10: 流量页 日/周/月 跨度（30 天明细账本）；多路径轨道只显示设定的并发数，试探轨道单列一行；呼吸光斑降到 15fps + 独立图层，周/月账本降频刷新",
+  "publishedAt": "2026-12-20T04:31:47Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.9.apk",
-      "size": 32159179,
-      "sha256": "385a26fa738291af51051ade4fef9010f79a6627b5f0b9c78dd0b7709d80869e"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.10.apk",
+      "size": 32093647,
+      "sha256": "64b23bb6bfc1a76db4f416ad1bb49864dc6746a0a95755aa3cda30a9c2081593"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.9.apk",
-      "size": 29580885,
-      "sha256": "66d0871a9311949337b0164f9a69b7d6e4e5e5eadd3253df046ab02621123d74"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.10.apk",
+      "size": 29515357,
+      "sha256": "4a46dc5e1db831f52e037e69298a09efec8bb61c99610b3464a157f2f39c3b92"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.9.apk",
-      "size": 34404928,
-      "sha256": "ba2cbaaf80206f79cfdae817806821740cdb17037ba1ea8dbba4538a31adfa38"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.10.apk",
+      "size": 34339396,
+      "sha256": "84500f3e50df551963d41c7e145728031c5554d2aed4e4c9aef551c2129f56ac"
     }
   }
 }
