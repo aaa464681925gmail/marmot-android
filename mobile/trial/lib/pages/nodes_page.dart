@@ -113,7 +113,9 @@ class _NodesPageState extends State<NodesPage> {
                         onRefresh: () => AppState.instance.probeLatencies(),
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 104),
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom + 104,
+                          ),
                           children: [
                             Padding(
                               padding: const EdgeInsets.fromLTRB(22, 4, 22, 6),

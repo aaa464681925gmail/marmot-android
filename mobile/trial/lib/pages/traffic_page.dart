@@ -29,7 +29,9 @@ class TrafficPage extends StatelessWidget {
         return SafeArea(
           bottom: false,
           child: ListView(
-            padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 104),
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.paddingOf(context).bottom + 104,
+            ),
             children: [
               const PageHeader(title: '流量'),
               Padding(

@@ -127,7 +127,7 @@ class _RunPageState extends State<RunPage> {
           _ConfigCard(s: s, node: node),
           _DetailsToggle(
             open: _details,
-            summary: _detailsSummary(s, stats),
+            summary: _detailsSummary(s, stats, node.paths),
             onTap: () => setState(() => _details = !_details),
           ),
           if (_details) ...[
@@ -137,6 +137,7 @@ class _RunPageState extends State<RunPage> {
               stats: stats,
               connected: s.isConnected,
               singlePath: node.paths <= 1,
+              expected: node.paths,
               paths: s.paths,
             ),
           ],
@@ -146,10 +147,28 @@ class _RunPageState extends State<RunPage> {
   }
 }
 
-String _detailsSummary(AppState s, StatsSnapshot? stats) {
+String _detailsSummary(AppState s, StatsSnapshot? stats, int expected) {
   if (!s.isConnected || stats == null) return '未运行';
-  final active = s.paths.where((p) => p.active).length;
-  return '${stats.rttMs.toStringAsFixed(0)} ms · $active/${s.paths.length} 活跃';
+  final list = visibleTracks(s.paths, expected);
+  final active = list.where((p) => p.active).length;
+  return '${stats.rttMs.toStringAsFixed(0)} ms · $active/${list.length} 活跃';
+}
+
+/// The tracks the dashboard shows: at most the session's configured path
+/// count. The link keeps a few more flows open on trial while it hunts for
+/// better ports (up to 2×paths+2); those extra ones are 待命 probes, not part
+/// of the 「N 路并发」 the node is set to, and listing them made the card
+/// disagree with the setting (4 路 but 6 条轨道).
+List<PathStat> visibleTracks(List<PathStat> all, int expected) {
+  if (expected < 1 || all.length <= expected) return all;
+  final sorted = [...all]
+    ..sort((a, b) {
+      final ra = a.active ? 0 : 1;
+      final rb = b.active ? 0 : 1;
+      if (ra != rb) return ra - rb;
+      return a.id.compareTo(b.id);
+    });
+  return sorted.take(expected).toList()..sort((a, b) => a.id.compareTo(b.id));
 }
 
 class _NoNodeCard extends StatelessWidget {
@@ -1097,11 +1116,13 @@ class _TracksCard extends StatelessWidget {
   final StatsSnapshot? stats;
   final bool connected;
   final bool singlePath;
+  final int expected;
   final List<PathStat> paths;
   const _TracksCard({
     required this.stats,
     required this.connected,
     required this.singlePath,
+    this.expected = 4,
     this.paths = const [],
   });
 
@@ -1110,7 +1131,11 @@ class _TracksCard extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     // One row per path of a multi-path session, from the control plane; the
     // hops in the metrics snapshot are per hop, not per path (always 1 here).
-    final list = connected ? paths : const <PathStat>[];
+    // Only the configured number of tracks is shown: the flows the link keeps
+    // open on trial while it hunts for better ports are not part of it.
+    final all = connected ? paths : const <PathStat>[];
+    final list = visibleTracks(all, expected);
+    final trials = all.length - list.length;
     final activeCount = list.where((p) => p.active).length;
     final trailing = connected
         ? '${list.isEmpty ? 0 : activeCount}/${list.length} 条活跃'
@@ -1223,6 +1248,17 @@ class _TracksCard extends StatelessWidget {
                   ],
                 ),
               ),
+          if (trials > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '另有 $trials 条试探轨道（协议在试别的端口，不计入并发）',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: YamabikoColors.muted(context),
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -1188,9 +1188,13 @@ class AppState extends ChangeNotifier {
       }
     } catch (_) {}
 
-    // The day's ledger (hosts, hours, direct vs proxy) every fourth poll.
+    // The day's ledger (hosts, hours, direct vs proxy) every fourth poll; a
+    // multi-day span (7 / 30 days of detail) is heavier to build and to read,
+    // so it refreshes every twentieth poll instead (a span is fetched at once
+    // when it is chosen).
     _trafficTick++;
-    if (traffic == null || _trafficTick % 4 == 0) {
+    final span = trafficRangeDays;
+    if (traffic == null || _trafficTick % (span == 1 ? 4 : 20) == 0) {
       await _pollTraffic();
     }
 

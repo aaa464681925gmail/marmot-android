@@ -5,6 +5,7 @@
 // the top edge, and a lens that travels between segments with a spring.
 // (After bilalgursen/liquid-glass — the same ideas, rebuilt in Flutter.)
 
+import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -363,18 +364,26 @@ class LiquidBackdrop extends StatefulWidget {
 class _LiquidBackdropState extends State<LiquidBackdrop>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c;
+  final ValueNotifier<double> _t = ValueNotifier<double>(0);
+  Timer? _tick;
 
   @override
   void initState() {
     super.initState();
-    _c = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 26),
-    )..repeat(reverse: true);
+    _c = AnimationController(vsync: this, duration: const Duration(seconds: 26))
+      ..repeat(reverse: true);
+    // Three full-screen gradients every vsync is heat for a 26-second slow
+    // breath: the painter is fed at 15 fps instead. The controller still
+    // follows TickerMode, so a covered route or a background app stops it.
+    _tick = Timer.periodic(const Duration(milliseconds: 66), (_) {
+      if (_c.value != _t.value) _t.value = _c.value;
+    });
   }
 
   @override
   void dispose() {
+    _tick?.cancel();
+    _t.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -387,12 +396,15 @@ class _LiquidBackdropState extends State<LiquidBackdrop>
         final t = Design.instance.tokens;
         final dark = Theme.of(context).brightness == Brightness.dark;
         if (!t.glass) {
-          // Flat: one calm tone behind white cards, no blobs to bend.
+          // Flat: one calm tone behind white cards, no blobs to bend. Stop the
+          // clock too: a hidden animation still asks for a frame every vsync.
+          if (_c.isAnimating) _c.stop();
           return ColoredBox(
             color: dark ? const Color(0xFF0E1015) : YamabikoColors.field,
             child: widget.child,
           );
         }
+        if (!_c.isAnimating) _c.repeat(reverse: true);
         return Stack(
           children: [
             Positioned.fill(
@@ -401,14 +413,18 @@ class _LiquidBackdropState extends State<LiquidBackdrop>
               ),
             ),
             Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _c,
-                builder: (context, _) => CustomPaint(
-                  painter: _BlobPainter(
-                    dark: dark,
-                    accent: YamabikoColors.green,
-                    soft: YamabikoColors.greenSoft,
-                    t: _c.value,
+              // Its own layer: the blobs repaint 15 times a second without
+              // dragging the page above them through a repaint.
+              child: RepaintBoundary(
+                child: ValueListenableBuilder<double>(
+                  valueListenable: _t,
+                  builder: (context, v, _) => CustomPaint(
+                    painter: _BlobPainter(
+                      dark: dark,
+                      accent: YamabikoColors.green,
+                      soft: YamabikoColors.greenSoft,
+                      t: v,
+                    ),
                   ),
                 ),
               ),
@@ -436,9 +452,8 @@ class _BlobPainter extends CustomPainter {
 
   void _blob(Canvas canvas, Offset o, double r, Color color) {
     final paint = Paint()
-      ..shader = RadialGradient(
-        colors: [color, color.withValues(alpha: 0)],
-      ).createShader(Rect.fromCircle(center: o, radius: r));
+      ..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)])
+          .createShader(Rect.fromCircle(center: o, radius: r));
     canvas.drawCircle(o, r, paint);
   }
 
@@ -565,7 +580,11 @@ class _TabButton extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(selected ? item.selectedIcon : item.icon, size: 22, color: color),
+          Icon(
+            selected ? item.selectedIcon : item.icon,
+            size: 22,
+            color: color,
+          ),
           const SizedBox(height: 3),
           Text(
             item.label,
@@ -598,7 +617,10 @@ class _SpringLensState extends State<_SpringLens>
   @override
   void initState() {
     super.initState();
-    _c = AnimationController.unbounded(vsync: this, value: widget.index.toDouble());
+    _c = AnimationController.unbounded(
+      vsync: this,
+      value: widget.index.toDouble(),
+    );
   }
 
   @override
@@ -631,8 +653,7 @@ class _SpringLensState extends State<_SpringLens>
         return LayoutBuilder(
           builder: (context, constraints) {
             final w = constraints.maxWidth / widget.count;
-            final left =
-                _c.value.clamp(0.0, (widget.count - 1).toDouble()) * w;
+            final left = _c.value.clamp(0.0, (widget.count - 1).toDouble()) * w;
             return Stack(
               children: [
                 Positioned(
@@ -672,4 +693,3 @@ class _SpringLensState extends State<_SpringLens>
     );
   }
 }
-
