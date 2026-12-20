@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -270,7 +270,7 @@ const fieldsJson = <String, dynamic>{
   'verbose': false,
   'control': '127.0.0.1:9301',
   'metrics': '',
-  'china_direct': true,
+  'domestic': 'cn',
   'direct': ['192.168.0.0/16'],
   'route_ipv6': 'block',
   'apps_enabled': true,

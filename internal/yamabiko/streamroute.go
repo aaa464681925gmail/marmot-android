@@ -42,6 +42,8 @@ type streamRouter struct {
 	tcp    bool // TCP goes as streams
 	udp    bool // UDP goes as datagrams on streams
 	meter  *traffic.Meter
+	own    netip.Prefix // the adapter's network: what is for it goes as packets, from this end's own address
+	own6   netip.Prefix // and its IPv6 one, where IPv6 is carried
 
 	mu        sync.Mutex
 	flows     map[flowKey]*flowState
@@ -99,7 +101,7 @@ type placedOpener interface {
 // the client that has it carries them.
 func (r *streamRouter) available(udp bool, dst netip.Addr) bool {
 	b := r.opener.Load()
-	if b == nil {
+	if b == nil || (r.own.IsValid() && r.own.Contains(dst)) || (r.own6.IsValid() && r.own6.Contains(dst)) {
 		return false
 	}
 	var o any = b.streamOpener

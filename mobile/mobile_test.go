@@ -24,13 +24,24 @@ import (
 func TestStartUseStop(t *testing.T) {
 	const password = "a test password, not used anywhere else"
 	t.Setenv("TSUBASA_PASSWORD", "")
-	own := ownAddress(t)
 	page := strings.Repeat("the page behind the exit. ", 2000)
-	siteLn, err := net.Listen("tcp", net.JoinHostPort(own, "0"))
+	// The site is on this host's loopback, which an exit opens nothing to by
+	// itself: the test asks for it at an address no host has, and the exit is
+	// given a dialer that takes that to the site. (A listener on another of
+	// this host's addresses has Windows ask about every new test binary.)
+	siteLn, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer siteLn.Close()
+	_, port, _ := net.SplitHostPort(siteLn.Addr().String())
+	siteAt := net.JoinHostPort("192.0.2.80", port)
+	toSite := func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != siteAt {
+			return nil, fmt.Errorf("the exit was asked for %s, not %s", addr, siteAt)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, siteLn.Addr().String())
+	}
 	go http.Serve(siteLn, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, page) }))
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -46,7 +57,7 @@ func TestStartUseStop(t *testing.T) {
 	}
 	defer sink.Close()
 	go relay.NewServer(srvConn, sink.LocalAddr().(*net.UDPAddr), relay.Config{
-		PSK: crypto.DerivePSK(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true,
+		PSK: crypto.DerivePSK(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true, Dial: toSite,
 	}).Run(ctx)
 
 	free, err := net.Listen("tcp", "127.0.0.1:0")
@@ -80,12 +91,12 @@ func TestStartUseStop(t *testing.T) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
-	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", siteLn.Addr(), siteLn.Addr())
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", siteAt, siteAt)
 	br := bufio.NewReader(conn)
 	if resp, err := http.ReadResponse(br, nil); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("CONNECT through the proxy: %v, %v", resp, err)
 	}
-	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", siteLn.Addr())
+	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", siteAt)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -121,23 +132,4 @@ func TestStartUseStop(t *testing.T) {
 	if !strings.Contains(Version(), "wire protocol") {
 		t.Fatalf("Version: %q", Version())
 	}
-}
-
-// ownAddress is an address of this host that is not its loopback; a host with
-// none cannot run the test, and says so.
-func ownAddress(t *testing.T) string {
-	t.Helper()
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range addrs {
-		if n, ok := a.(*net.IPNet); ok {
-			if ip := n.IP.To4(); ip != nil && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified() {
-				return ip.String()
-			}
-		}
-	}
-	t.Skip("this host has no IPv4 address besides its loopback, and the exit opens no connection to that")
-	return ""
 }

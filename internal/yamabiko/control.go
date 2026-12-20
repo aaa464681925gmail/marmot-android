@@ -205,9 +205,15 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 		if desk == nil {
 			return ""
 		}
+		rulesMu.Lock()
+		defer rulesMu.Unlock()
 		rules, err := nameRules(d, cfgPath)
 		if err != nil {
 			return "; the rules about names were NOT applied: " + err.Error()
+		}
+		select { // a list named by an address is fetched now, not at the next look
+		case listsPoke <- struct{}{}:
+		default:
 		}
 		// The lanes with the rules that name them: a lane that is new is
 		// closed until its node answers, one set to another node moves there
@@ -222,6 +228,7 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 		if !desk.SetRules(rules) {
 			return "" // the same rules: nothing to say, nothing disturbed
 		}
+		routeLists(desk)
 		return "; the rules about names took effect at once"
 	}
 	writeJSON := func(w http.ResponseWriter, v any) {

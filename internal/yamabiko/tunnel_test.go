@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -141,6 +143,12 @@ calibrate = false
 // startTunnelWith is startTunnel with the whole configuration given.
 func startTunnelWith(t *testing.T, config string) *tunnelRun {
 	t.Helper()
+	return startTunnelIn(t, config, TunnelOptions{})
+}
+
+// startTunnelIn is startTunnelWith, with the options a caller gives.
+func startTunnelIn(t *testing.T, config string, opt TunnelOptions) *tunnelRun {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	ph := newPhone(t, ctx)
@@ -151,7 +159,7 @@ func startTunnelWith(t *testing.T, config string) *tunnelRun {
 	ready := make(chan up, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- RunTunnel(ctx, []byte(config), ph, TunnelOptions{}, func(s TunnelSettings, tn *Tunnel) { ready <- up{s, tn} })
+		done <- RunTunnel(ctx, []byte(config), ph, opt, func(s TunnelSettings, tn *Tunnel) { ready <- up{s, tn} })
 	}()
 	select {
 	case u := <-ready:
@@ -192,11 +200,7 @@ func TestRunTunnelCarriesWhatTheSystemHandsIt(t *testing.T) {
 	const password = "a test password, not used anywhere else"
 	t.Setenv("TSUBASA_PASSWORD", "")
 	page := strings.Repeat("the page behind the exit. ", 4000)
-	own := ownAddress(t) // the exit opens no connection to its own loopback
-	siteLn, err := net.Listen("tcp", net.JoinHostPort(own, "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	siteLn, siteAt := listenSite(t)
 	site := &httptest.Server{Listener: siteLn, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, page) })}}
 	site.Start()
 	defer site.Close()
@@ -214,7 +218,7 @@ func TestRunTunnelCarriesWhatTheSystemHandsIt(t *testing.T) {
 	}
 	defer sink.Close()
 	srv := relay.NewServer(srvConn, sink.LocalAddr().(*net.UDPAddr), relay.Config{
-		PSK: pskFor(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true,
+		PSK: pskFor(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true, Dial: toSite,
 	})
 	go srv.Run(ctx)
 	exit := srvConn.LocalAddr().String()
@@ -236,7 +240,7 @@ auto = false
 	if !slices.Equal(s.Outside, []string{"127.0.0.1/32", "203.0.113.0/24"}) {
 		t.Fatalf("the networks to keep outside the adapter: %v, want the exit and the direct network", s.Outside)
 	}
-	if got := r.phone.fetch(t, siteLn.Addr().String()); got != page {
+	if got := r.phone.fetch(t, siteAt); got != page {
 		t.Fatalf("the page through the tunnel: %d bytes, want %d", len(got), len(page))
 	}
 	if n := r.directTCP(t); n != 0 {
@@ -293,11 +297,11 @@ split = "client"
 
 [names]
 auto = false
-`, own))
+`, behind))
 	if !slices.Equal(r.settings.Outside, []string{"127.0.0.1/32"}) {
 		t.Fatalf("with route.split = \"client\" the networks to keep outside: %v, want the exit alone", r.settings.Outside)
 	}
-	if got := r.phone.fetch(t, siteLn.Addr().String()); got != page {
+	if got := r.phone.fetch(t, siteAt); got != page {
 		t.Fatalf("the page of a direct network: %d bytes, want %d", len(got), len(page))
 	}
 	if n := r.directTCP(t); n != 1 {
@@ -504,11 +508,12 @@ func TestProbesAreAskedFromInsideTheTunnel(t *testing.T) {
 
 	r := startTunnel(t, password, srvConn.LocalAddr().String(), `
 [route]
-china-direct = false
+domestic = "none"
 direct = ["203.0.113.0/24"]
 
 [names]
 auto = true
+subnet = "203.0.113.0/24"
 probe = ["192.0.2.53"]
 `)
 	c, err := r.phone.apps.DialContext(context.Background(), "udp", "198.51.100.53:53")
@@ -566,11 +571,7 @@ func TestANodeIsReachedThroughAChainThatCarriesItsSession(t *testing.T) {
 	const password, chain = "the node's own password, for this test alone", "the chain's password, another one"
 	t.Setenv("TSUBASA_PASSWORD", "")
 	page := strings.Repeat("the page behind the server at the end of the chain. ", 4000)
-	own := ownAddress(t) // the server opens no connection to its own loopback
-	siteLn, err := net.Listen("tcp", net.JoinHostPort(own, "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	siteLn, siteAt := listenSite(t)
 	site := &httptest.Server{Listener: siteLn, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, page) })}}
 	site.Start()
 	defer site.Close()
@@ -589,7 +590,7 @@ func TestANodeIsReachedThroughAChainThatCarriesItsSession(t *testing.T) {
 	last, mid, sink := listen(), listen(), listen()
 	carrier, wire := relay.NewCarrier(last, hop)
 	go carrier.Run(ctx)
-	end := relay.Config{PSK: pskFor(password), Win: sizing.Window{}, Policy: sizing.Auto, Streams: true}
+	end := relay.Config{PSK: pskFor(password), Win: sizing.Window{}, Policy: sizing.Auto, Streams: true, Dial: toSite}
 	end.MaxWire, _ = relay.CarriedSizes(0)
 	go relay.NewServer(wire, sink.LocalAddr().(*net.UDPAddr), end).Run(ctx)
 	go relay.NewMiddle(mid, last.LocalAddr().(*net.UDPAddr), hop, hop).Run(ctx)
@@ -612,7 +613,7 @@ auto = false
 	if _, want := relay.CarriedSizes(0); r.settings.MTU != want {
 		t.Fatalf("the adapter's MTU: %d, want %d, what a carried session takes in one datagram", r.settings.MTU, want)
 	}
-	if got := r.phone.fetch(t, siteLn.Addr().String()); got != page {
+	if got := r.phone.fetch(t, siteAt); got != page {
 		t.Fatalf("the page through the chain: %d bytes, want %d", len(got), len(page))
 	}
 	if n := r.directTCP(t); n != 0 {
@@ -620,5 +621,209 @@ auto = false
 	}
 	if err := r.stop(); err != nil {
 		t.Fatalf("told to stop, the tunnel returned %v", err)
+	}
+}
+
+// Where the adapter is the system's, a list named by its address is fetched
+// from inside the tunnel -- its host's name asked of the adapter's resolver
+// beyond the exit, the connection opened by the exit -- and its copy kept in
+// the state directory.
+func TestAListIsFetchedFromInsideTheTunnel(t *testing.T) {
+	const password = "a test password, not used anywhere else"
+	t.Setenv("TSUBASA_PASSWORD", "")
+	siteLn, siteAt := listenSite(t)
+	site := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "ads.example\nIP-CIDR,203.0.113.0/24\n")
+	}))
+	site.Listener = siteLn
+	site.StartTLS() // its certificate is for example.com
+	defer site.Close()
+	listsTLS = site.Client().Transport.(*http.Transport).TLSClientConfig
+	defer func() { listsTLS = nil }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srvConn.Close()
+	beyond, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer beyond.Close()
+	asked := answerDNS(t, beyond, behind)
+	go relay.NewServer(srvConn, beyond.LocalAddr().(*net.UDPAddr), relay.Config{
+		PSK: pskFor(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true, Dial: toSite,
+	}).Run(ctx)
+
+	state := t.TempDir()
+	// The list of what is near holds the adapter's resolver too, as a list of a country's networks may.
+	if err := os.WriteFile(filepath.Join(state, "near.txt"), []byte("IP-CIDR,"+behind+"/32\nIP-CIDR,198.51.100.0/24\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(siteLn.Addr().String())
+	r := startTunnelIn(t, fmt.Sprintf(`
+exits = ["test=%s"]
+password = %q
+tun-addr = "10.9.0.2/24"
+dns = ["198.51.100.53"]
+window = "none"
+calibrate = false
+
+[route]
+domestic = "none"
+rules = ["list,https://example.com:%s/ads.txt,block", "list,near.txt,direct"]
+
+[names]
+auto = false
+`, srvConn.LocalAddr(), password, port), TunnelOptions{StateDir: state})
+	way := func(name string) string {
+		_, body := r.tunnel.Control("GET", "/names/try?name="+name, nil)
+		var v struct{ Verdict string }
+		_ = json.Unmarshal(body, &v)
+		return v.Verdict
+	}
+	for i := 0; way("x.ads.example") != "block"; i++ {
+		if i == 100 {
+			t.Fatal("the list's names were not the desk's after 20 s")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if copies, _ := filepath.Glob(filepath.Join(state, "fetched", "ads.txt-*")); len(copies) != 1 {
+		t.Fatalf("copies kept in the state directory: %v", copies)
+	}
+	if got := asked(); !slices.Contains(got["198.51.100.53"], "example.com") {
+		t.Fatalf("the questions beyond the exit: %v; want the list's host asked of the adapter's resolver", got)
+	}
+	if n := r.directTCP(t); n != 0 {
+		t.Fatalf("%d connections were sent out from here: the list was to come through the tunnel", n)
+	}
+
+	// What an application sends to a network a list keeps direct goes out
+	// from here, and to one a list blocks goes nowhere.
+	r.phone.fetch(t, siteAt)
+	if n := r.directTCP(t); n != 1 {
+		t.Fatalf("%d connections were sent out from here; the list keeps the site's address direct", n)
+	}
+	// Its packets are dropped, as those of a lane that is closed are. (Were
+	// they not, the connection would open at once: it ends here, as a stream.)
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel2()
+	if c, err := r.phone.apps.DialContext(ctx2, "tcp", "203.0.113.9:80"); err == nil {
+		c.Close()
+		t.Fatal("a connection to a network the list blocks was opened")
+	}
+
+	// A question for the adapter's resolver goes through the tunnel though a
+	// list keeps the resolver's network direct: sent out from here it would
+	// leave beside the tunnel.
+	q, err := r.phone.apps.DialContext(context.Background(), "udp", "198.51.100.53:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	_ = q.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := q.Write(dnsQuestion(91, "plain.example")); err != nil {
+		t.Fatal(err)
+	}
+	answer := make([]byte, 512)
+	if n, err := q.Read(answer); err != nil || n < 12 || binary.BigEndian.Uint16(answer) != 91 {
+		t.Fatalf("the answer to a question for the adapter's resolver: %d bytes, %v", n, err)
+	}
+	if got := asked(); !slices.Contains(got["198.51.100.53"], "plain.example") {
+		t.Fatalf("the questions beyond the exit: %v; want the one for the adapter's resolver", got)
+	}
+}
+
+// What is sent out from here, where the adapter is the system's, follows the
+// lists' networks before the direct networks around them.
+func TestTheListsNetworksStandOverTheDirectOnes(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{"far.txt": "IP-CIDR,203.0.113.128/25\n", "near.txt": "IP-CIDR,198.51.100.0/24\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules := names.NewRules()
+	for _, line := range []string{"list,far.txt,proxy", "list,near.txt,direct"} {
+		if err := rules.Add(line, dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	static, err := names.NewSet([]string{"203.0.113.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr := &directRouter{static: static, hosts: map[netip.Addr]bool{}, listed: names.New(names.Options{Rules: rules}).Net}
+	for addr, want := range map[string]bool{
+		"203.0.113.9":   true,  // a direct network
+		"203.0.113.200": false, // a list sends its half through the tunnel
+		"198.51.100.9":  true,  // a list keeps it out
+		"192.0.2.1":     false,
+	} {
+		if got := dr.outside(netip.MustParseAddr(addr)); got != want {
+			t.Errorf("%s is sent out from here: %v, want %v", addr, got, want)
+		}
+	}
+}
+
+// ownedSocket is a socket of this program's stack inside the tunnel, as far
+// as marking it goes: what it sends from.
+type ownedSocket struct {
+	net.Conn
+	from net.Addr
+}
+
+func (s ownedSocket) LocalAddr() net.Addr { return s.from }
+func (ownedSocket) Close() error          { return nil }
+
+// What comes out of the tunnel for a socket of this program's own goes to
+// its stack and not to the adapter: by the protocol and the port, for as
+// long as the socket is open.
+func TestWhatComesBackForThisProgramsSockets(t *testing.T) {
+	d := newSystemDevice(nil, false, false)
+	to := func(proto byte, port uint16) []byte {
+		pkt := make([]byte, 28)
+		pkt[0], pkt[9] = 0x45, proto
+		binary.BigEndian.PutUint16(pkt[22:], port)
+		return pkt
+	}
+	stream := d.own(ownedSocket{from: &net.TCPAddr{IP: net.IPv4(10, 9, 0, 2), Port: 40001}})
+	datagrams := d.own(ownedSocket{from: &net.UDPAddr{IP: net.IPv4(10, 9, 0, 2), Port: 40002}})
+	for _, c := range []struct {
+		proto byte
+		port  uint16
+		here  bool
+	}{{6, 40001, true}, {17, 40002, true}, {17, 40001, false}, {6, 40002, false}, {6, 40003, false}, {1, 40001, false}} {
+		if got := d.forHere(to(c.proto, c.port)); got != c.here {
+			t.Errorf("protocol %d to port %d is for here: %v, want %v", c.proto, c.port, got, c.here)
+		}
+	}
+	stream.Close()
+	datagrams.Close()
+	if d.forHere(to(6, 40001)) || d.forHere(to(17, 40002)) {
+		t.Error("a socket that is closed still has what comes for its port")
+	}
+}
+
+func TestTheResolverAskedForTheListsHosts(t *testing.T) {
+	over := names.Server{Addr: netip.MustParseAddrPort("192.0.2.1:443"), URL: "https://192.0.2.1/dns-query"}
+	plain := names.Server{Addr: netip.MustParseAddrPort("192.0.2.2:53")}
+	dns := []netip.Addr{netip.MustParseAddr("198.51.100.53"), netip.MustParseAddr("198.51.100.54")}
+	for _, c := range []struct {
+		dns   []netip.Addr
+		probe []names.Server
+		want  string
+	}{
+		{dns, []names.Server{plain}, "198.51.100.53:53"},
+		{nil, []names.Server{over, plain}, "192.0.2.2:53"},
+		{nil, []names.Server{over}, "invalid AddrPort"},
+		{nil, nil, "invalid AddrPort"},
+	} {
+		if got := insideResolver(c.dns, c.probe).String(); got != c.want {
+			t.Errorf("with dns %v and probes %v: %s, want %s", c.dns, c.probe, got, c.want)
+		}
 	}
 }

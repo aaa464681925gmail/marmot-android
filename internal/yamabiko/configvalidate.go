@@ -12,6 +12,7 @@ import (
 
 	"github.com/AFK-in-RL/tsubasa/conf"
 	"github.com/AFK-in-RL/tsubasa/crypto"
+	"github.com/AFK-in-RL/tsubasa/netcfg"
 	"github.com/AFK-in-RL/tsubasa/relay"
 	"github.com/AFK-in-RL/yamabiko/internal/approute"
 	"github.com/AFK-in-RL/yamabiko/internal/names"
@@ -72,7 +73,7 @@ func validateYamabikoDoc(d *conf.Doc) error {
 	if err := validateMTURange("tun-mtu", tunMTU); err != nil {
 		return err
 	}
-	for _, key := range []string{"keepalive", "report", "autotune", "hop"} {
+	for _, key := range []string{"keepalive", "report", "autotune", "hop", "route.refresh"} {
 		v, err := docDuration(d, key)
 		if err != nil {
 			return err
@@ -153,14 +154,17 @@ func validateYamabikoDoc(d *conf.Doc) error {
 		if strings.TrimSpace(d.Str("socks-listen", "")) == "" {
 			return fmt.Errorf("tun-addr required")
 		}
-		tunAddr = "10.9.0.2/24" // SOCKS mode's internal netstack default
+		tunAddr = socksTunAddr // SOCKS mode's internal netstack default
 	}
-	tunPrefix, err := netip.ParsePrefix(tunAddr)
+	tunPrefix, tun6, err := netcfg.TunAddrs(tunAddr)
 	if err != nil {
 		return fmt.Errorf("tun-addr: %w", err)
 	}
 	if !usableIPv4Host(tunPrefix) {
 		return fmt.Errorf("tun-addr must identify a usable IPv4 host prefix")
+	}
+	if a := tun6.Addr(); tun6.IsValid() && (tun6.Bits() == 0 || a.IsUnspecified() || a.IsLoopback() || a.IsMulticast() || a.IsLinkLocalUnicast()) {
+		return fmt.Errorf("tun-addr: %v is not an IPv6 address an adapter can have for the tunnel", tun6)
 	}
 	for _, raw := range d.Strs("route.direct") {
 		pfx, err := netip.ParsePrefix(strings.TrimSpace(raw))
@@ -168,8 +172,16 @@ func validateYamabikoDoc(d *conf.Doc) error {
 			return fmt.Errorf("route.direct contains invalid IPv4 CIDR %q", raw)
 		}
 	}
-	if _, err := parseRouteIPv6(d.Str("route.ipv6", "")); err != nil {
+	ipv6, err := parseRouteIPv6(d.Str("route.ipv6", ""))
+	if err != nil {
 		return err
+	}
+	// The two say one thing, and one without the other is a config half written.
+	switch carry := ipv6 == routeIPv6Tunnel; {
+	case carry && !tun6.IsValid():
+		return fmt.Errorf("route.ipv6 = %q needs the adapter's IPv6 address in tun-addr, after the IPv4 one (tun-addr = \"10.9.0.2/24,fd09::2/64\"), in the IPv6 network of the server's adapter", routeIPv6Tunnel)
+	case !carry && tun6.IsValid():
+		return fmt.Errorf("tun-addr has an IPv6 address (%v), which the adapter has only where IPv6 goes through the tunnel: route.ipv6 = %q", tun6, routeIPv6Tunnel)
 	}
 	if _, err := parseRouteSplit(d.Str("route.split", "")); err != nil {
 		return err

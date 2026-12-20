@@ -51,8 +51,9 @@ flutter test --dart-define=PREVIEW=out test/board_test.dart --plain-name picture
 
 ## Prerequisites
 
-- Flutter SDK (3.x). Desktop toolchain: on Windows, Visual Studio with the
-  "Desktop development with C++" workload.
+- Flutter SDK 3.47 or later; the panel is written and tested with 3.50.3,
+  and takes Material from its own package, `material_ui`. Desktop toolchain:
+  on Windows, Visual Studio with the "Desktop development with C++" workload.
 - `flutter doctor` should be green for your target (windows/macos/linux).
 
 ## Build & run

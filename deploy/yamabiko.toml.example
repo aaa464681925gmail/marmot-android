@@ -53,8 +53,8 @@ enabled = true              # leave no fixed bytes on the wire (enable on the se
 prefix  = "tls"             # none | tls — need NOT match the server; autotune can adapt it
 
 [route]
-china-direct = true         # keep domestic addresses (the built-in list: mainland China) on the direct path
+domestic = "cn"             # the country that is home, by its code: its networks stay on the direct path; "none" for no country
 direct = []                 # extra CIDRs to keep direct, e.g. ["192.0.2.0/24"]
-ipv6 = "block"              # block: refuse IPv6 while the tunnel is up (it carries IPv4 only) | direct: let it bypass
+ipv6 = "block"              # block: refuse IPv6 while the tunnel is up | direct: let it bypass | tunnel: carry it (tun-addr then has an IPv6 address after a comma, in the exit's IPv6 network)
 # Everything not kept direct goes through the tunnel. Existing on-link routes
 # (your LAN, the tun subnet) stay direct automatically.

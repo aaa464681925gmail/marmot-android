@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -345,11 +346,12 @@ compete = true
 enabled = true
 prefix = "tls"
 [route]
-china-direct = true
+domestic = "jp"
 direct = ["192.0.2.0/24"]
 rules = ["suffix,example.com,direct"]
 ipv6 = "direct"
 split = "client"
+refresh = "6h"
 [apps]
 enabled = true
 smart-dns = "1.1.1.1"
@@ -395,7 +397,8 @@ look-name = "www.example.org"
 	// The test's configs must name every key yamabiko knows, or it tests less
 	// than it says.
 	for k := range knownKeys {
-		if k != "server" && !full.Has(k) && !withNodes.Has(k) { // server: the old spelling of exits
+		// server and route.china-direct: the old spellings of exits and route.domestic
+		if k != "server" && k != "route.china-direct" && !full.Has(k) && !withNodes.Has(k) {
 			t.Errorf("the test config lacks %s", k)
 		}
 	}
@@ -491,7 +494,12 @@ func TestFieldsNodesAsFieldsAndThePassword(t *testing.T) {
 
 	// What holds where a key is left out, in the program's own figures.
 	defaults, _ := f["defaults"].(map[string]any)
-	if got, _ := json.Marshal(defaults); string(got) != `{"dns":["1.1.1.1","8.8.8.8"],"names_domestic":["223.5.5.5","119.29.29.29"],"names_probe":["8.8.8.8","8.8.4.4"],"names_serve_stale":"1h0m0s","names_subnet":"101.80.0.0/24"}` {
+	codes, _ := defaults["countries"].([]any)
+	if len(codes) < 200 || !slices.Contains(codes, any("cn")) || !slices.Contains(codes, any("jp")) {
+		t.Errorf("the countries a form may choose: %d of them", len(codes))
+	}
+	delete(defaults, "countries")
+	if got, _ := json.Marshal(defaults); string(got) != `{"dns":["1.1.1.1","8.8.8.8"],"names_domestic":["223.5.5.5","119.29.29.29"],"names_probe":["8.8.8.8","8.8.4.4"],"names_serve_stale":"1h0m0s","names_subnet":"101.80.0.0/24","route_refresh":"24h0m0s"}` {
 		t.Errorf("defaults = %s", got)
 	}
 

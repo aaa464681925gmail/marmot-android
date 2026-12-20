@@ -1,9 +1,178 @@
 # Changelog
 
-Versions follow [semantic versioning](https://semver.org). What yamabiko and
-the server it connects to need in common is not a release number but the
-tsubasa **wire protocol version** they settle on in the handshake;
-`yamabiko -version` prints both.
+A version is two numbers, as 300.01, and yamabiko's is that of the tsubasa it
+is built against. The first is the generation of the wire formats: releases
+of one generation work together, and it moves, by ten, when both ends have to
+be upgraded. The second counts the builds of that generation that went to the
+release tests; the ones that passed are the releases, so their numbers rise
+with gaps. As a Go module the same release is `v1.300.1`. Releases before
+300.01 were numbered as [semantic versions](https://semver.org), the last of
+them 1.0.0-rc.3.
+
+What yamabiko and the server it connects to settle in the handshake is still
+the tsubasa **wire protocol version** and what each can do;
+`yamabiko -version` prints the release and that version both.
+
+## 300.04 — 2026-12-20
+
+### New
+
+- **The country that is home, by its code** (`route.domestic = "jp"`; the
+  panel's *Home country*). The networks kept off the tunnel were mainland
+  China's, and so were the resolvers and the network the names desk went by.
+  The key names any country, or `"none"`; left out it is `"cn"`, and
+  `route.china-direct`, which it takes the place of, is still read (`true`
+  is `"cn"`, `false` is `"none"`). Three things go by it:
+  - the networks: a table of every country's is built in, from the five
+    regional registries' delegations (239 countries, 180 509 networks, 567 kB
+    in the program). It says who holds a network, not where its hosts are: a
+    site served from a network registered elsewhere, as those behind the
+    large content networks are, goes through the tunnel unless a rule or a
+    probe says otherwise. For `"cn"` the table joins registrations that
+    touch, 5515 routes where the list had 8795, and has the 18 networks
+    registered to it at other registries than its own;
+  - the resolvers for names that go direct (`names.domestic` left out): for
+    `"cn"` the two there were, otherwise the machine's own network's,
+    read from the system when yamabiko starts (two public ones, asked
+    outside the tunnel, where they cannot be read);
+  - the network a probe asks as for (`names.subnet` left out): for `"cn"` as
+    it was, otherwise the start of the country's largest registration since
+    2000, which is a carrier's in the countries looked at. With no country
+    there is none, and nothing is probed. Asked from abroad as for ten
+    countries' networks, four of each country's own sites: where a site
+    answers by the asker's network the country's addresses came back (three
+    of four for `cn`, as with the network picked by hand, and none of four
+    with no network named), and elsewhere the answer was the same either way.
+
+  A resolver that is asked through the tunnel (`dns`, `names.probe`,
+  `apps.smart-dns`) is cut out of the country's networks: 8.8.8.8 is
+  registered in the United States, and with that for home its questions
+  would have left beside the tunnel. A config with `china-direct = false`
+  now has the names desk go by no country: the machine's resolvers, and no
+  probes unless `names.subnet` names a network.
+- **A list may be named by its address.**
+  `list,https://lists.example.org/ads.txt,block` is the rule it was, its
+  value an address. yamabiko fetches the list once the tunnel is up, as any
+  program on the machine would, keeps the copy beside the config (`fetched/`)
+  and fetches it again when it is a day old, or at once when a config that
+  names a new one is saved. `route.refresh` (the panel's *Lists*, under
+  Routing) names another age, and `"0s"` fetches a list once. A start reads
+  copies and waits for nothing; an address that does not answer, or answers
+  with what is no list, leaves the copy it has and is asked again sooner (a
+  minute later, then two, up to the hour); a copy no rule names any more is
+  removed. Where the adapter is the system's, as on a phone, the list comes
+  through the tunnel, its host's name asked of the adapter's resolver, and
+  the copy is kept with the application's own files.
+- **The networks in a list go the list's way.** Lists are read as they are
+  published: `DOMAIN-KEYWORD` lines are keywords of the list's rule, and
+  `IP-CIDR` lines, or ranges alone, are its networks. Those of a list that
+  goes direct get routes outside the tunnel; those of a list that names a
+  lane go by that lane; those of one that blocks have their packets dropped,
+  as a closed lane's are (the application waits its connection out). The
+  narrowest network that holds an address has it, and an address rule
+  written out stands over a list's network of the same width. The routes
+  are a set of their own beside the split routes, replaced as the lists
+  change, journaled as those are so that a run that was killed leaves none
+  behind, and a network that has a route already keeps it. A resolver that
+  is asked through the tunnel is left out of a direct list's routes, as it
+  is out of the home country's networks. IPv6 networks and
+  lines of other kinds (programs, network numbers) are passed over with a
+  count in the log. Run on Linux over a real path, where a list for a lane
+  sent its addresses by the lane's exit and a blocked one's were not
+  reached; and on FreeBSD 14.5, where a direct list's route was made, taken
+  out at a stop, and removed by the next run after a kill. The routes on
+  Windows and macOS are written as the split routes are and have not been
+  run.
+- **Resolvers over HTTPS.** An entry of `names.domestic` or `names.probe`
+  written as an https address (`"https://223.5.5.5/dns-query"`) is asked as
+  DNS over HTTPS, RFC 8484, and takes the way the entry beside it does: the
+  domestic ones straight from this machine, outside the tunnel, so that the
+  network you are on no longer reads those questions or answers them itself;
+  a probe's through the tunnel. A domestic one may be at a name
+  (`"https://dns.alidns.com/dns-query"`), which the machine's own network's
+  resolvers are asked for; a probe's is written with an address, since its
+  name could only be looked up outside the tunnel. The certificate is checked
+  against the address or the name, and what is no answer to the question is
+  refused.
+
+  It is as quick as UDP because the connection is there before the question.
+  It is opened when yamabiko starts and kept for three minutes after the
+  last question; one the resolver closes meanwhile is opened again at once,
+  resuming its session; one whose path has gone, as when the machine changes
+  networks, is pinged, found out and dropped. Measured from a machine 7 ms
+  from a public resolver that closes a connection after half a minute
+  without a question (a ping does not keep it): 7.7 ms over UDP; over HTTPS
+  7.0 ms on a kept connection, 7 to 10 ms for the first question after the
+  start (35 to 80 ms with the connection made by the question), and 7 to
+  8 ms after pauses of 45, 90 and 150 seconds (24 to 27 ms). Of three other
+  public resolvers, one closed an idle connection within three minutes, and
+  not within ten while pinged; one within five, pinged or not; one within
+  ten, and not while pinged. A probe's resolver has its connection opened
+  once the tunnel's routes are made: with the tunnel 150 ms there and back,
+  the first name no rule names took 171 to 187 ms (167 to 195 ms over UDP,
+  351 to 375 ms with the connection made by the probe).
+
+  When yamabiko stops, the connections are ended before the tunnel's routes
+  are taken out, each by a reset, which is sent once. A probe's resolver is
+  reached through the tunnel, and a connection to it closed the usual way
+  repeats its last packets until they are acknowledged: after the routes had
+  gone, that was beside the tunnel. Stopped with such a connection open,
+  eight times: no packet for the probes' resolvers left beside the tunnel,
+  where one or two did each of six times before.
+- **IPv6 through the tunnel** (`route.ipv6 = "tunnel"`, with the adapter's
+  IPv6 address after its IPv4 one: `tun-addr = "10.9.0.2/24,fd09::2/64"`;
+  the panel's *IPv6* has the third choice). IPv6 was refused, or left to the
+  network. Carried, TCP to an IPv6 address goes as a stream the exit opens
+  from its own IPv6 address, and UDP, ICMPv6 and TCP without streams go as
+  packets through the exit's `-gateway`. What goes direct goes by IPv4: a
+  name a rule sends direct, or a probe finds domestic, is told of no IPv6
+  address, and a question for the IPv6 address of a name not sorted yet
+  waits for the probe as the one for its IPv4 address does. A lane's names
+  keep their lane over IPv6, an address rule may name a lane for an IPv6
+  network, questions asked of a resolver over IPv6 are read by the names
+  desk, and what the adapter says to its own link is kept out of the tunnel.
+  Where the adapter is the system's it is given the address the config
+  names. The gateway for the devices at home carries their IPv4, as before.
+  Run on Linux, in namespaces with two exits and from a machine with no
+  IPv6 through an exit on the real network (the README's *Limits* has what
+  was asked of it), and on FreeBSD 14.5 as far as the exit; not run on
+  Windows, macOS or a phone, nor with the proxy (`socks-listen`), whose
+  inner stack is given the address too.
+
+### Changed
+
+- **Version numbers.** This release is 300.04, not 1.0.0: see the top of
+  this file. A package that carried 1.0.0-rc.3 is upgraded by it.
+- **The panel is built with Flutter 3.50.** Flutter has moved Material out
+  of its framework into a package of its own, `material_ui`, and the panel
+  and the trial application take it from there. Nothing on a page has
+  changed. Building either takes Flutter 3.47 or later.
+- **What is for the adapter's own network goes as packets**, whatever
+  `streams.tcp` says. A stream is opened by the exit, so another client of
+  the same exit (its `-client-to-client`) would see the exit's address where
+  yamabiko's own belongs.
+
+### Fixed
+
+- **FreeBSD, macOS: a node reached over IPv6.** The route that keeps the
+  node on the default gateway was written without the gateway's interface
+  where the gateway is a link-local address, as an IPv6 one nearly always
+  is. The system took it for the loopback's, yamabiko found its route
+  missing and stopped, and the wrong route stayed in the table. Found and
+  checked on FreeBSD 14.5; on macOS the route passed its test on a Mac
+  (after the tag), and yamabiko over IPv6 has not run there.
+- **An idle yamabiko comes back by itself when its exit is started again.**
+  It made a new session only when it was sending and heard nothing; with no
+  traffic it stayed on a session the exit no longer had. Its keepalive now
+  asks, and one left unanswered for as long as keepalives are apart is taken
+  to mean the session is gone. The exit must be one that answers keepalives
+  (rc.3 or later).
+- **Error correction on a processor with AVX2 and no AVX-512** (most of
+  those sold before 2022, and many servers): each of its multiplications
+  waited 60 to 100 ns on the processor, more than the multiplication took.
+  Repairs are made and missing packets rebuilt 1.4 to 1.9 times as fast.
+  Three more corrections to the tunnel's rate control come with the same
+  tsubasa; its changelog has all four. (Found by aborkun.)
 
 ## 1.0.0-rc.3 — 2026-12-19
 
@@ -80,7 +249,7 @@ silence.
   path, which carried plain TCP at about 1: what held it was the path's way
   with TCP, not the client.
 - **Fake-TCP with a look.** `look = "tls"` with `transport = "faketcp"`: the
-  flow opens as a browser's TLS handshake, its SYN carries a token the exit
+  flow opens with Chrome's TLS ClientHello, its SYN carries a token the exit
   knows its clients by, and to anyone else the exit's port is closed or, with
   the exit's `-look-site`, is the site. yamabiko warns at start when a
   fake-TCP flow would open with bytes that look random (no look, and no

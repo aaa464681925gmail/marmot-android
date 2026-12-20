@@ -65,7 +65,7 @@ func (w *world) Clear(a netip.Addr) error {
 // toApp reads a packet the desk wrote and records what it says: who it is
 // from, to whom, and the answer in it.
 func (w *world) toApp(pkt []byte) error {
-	u, ok := parseUDP4(pkt)
+	u, ok := parseUDP(pkt)
 	if !ok {
 		w.add("app: not a UDP packet")
 		return nil

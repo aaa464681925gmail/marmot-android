@@ -55,7 +55,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.47.1
+          flutter-version: 3.50.3
       - name: the framework where the plugin looks for it
         working-directory: mobile/trial
         run: |

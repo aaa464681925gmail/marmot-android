@@ -264,9 +264,9 @@ const Map<String, String> ja = {
   'Tunnel': 'トンネル',
   'Blocked': 'ブロック',
   'As its address': 'アドレスに従う',
-  'served from China, by a probe': '中国国内から配信 (プローブで判定)',
+  'served domestically, by a probe': '国内から配信 (プローブで判定)',
   'served from abroad, by a probe': '国外から配信 (プローブで判定)',
-  'served from China, as the rest of its site': '中国国内から配信 (同じサイトに合わせて)',
+  'served domestically, as the rest of its site': '国内から配信 (同じサイトに合わせて)',
   'served from abroad, as the rest of its site': '国外から配信 (同じサイトに合わせて)',
   'no rule names it': '該当する規則なし',
   'rule {rule}': '規則 {rule}',
@@ -449,14 +449,15 @@ const Map<String, String> ja = {
   'unchanged': '変更なし',
   'the pre-shared key': '事前共有キー',
   'What stays off the tunnel': 'トンネルを通さないもの',
-  'Domestic addresses go direct': '国内アドレスは直結',
-  'The built-in list of mainland China networks is kept off the tunnel.':
-      '組み込みの中国本土ネットワーク一覧はトンネルを通しません。',
+  'Home country': '本拠の国',
+  'The networks registered to it are kept off the tunnel, and names are sorted as for a client there.':
+      'その国に登録されたネットワークはトンネルを通さず、名前はその国のクライアントとして振り分けます。',
   'IPv6': 'IPv6',
-  'The tunnel carries IPv4. Refused, applications fall back to IPv4 and nothing goes round the tunnel; left alone, IPv6 goes out as it would without yamabiko.':
-      'トンネルが運ぶのは IPv4 です。拒否すると、アプリは IPv4 に切り替わり、トンネルを迂回する通信はなくなります。任せると、IPv6 は yamabiko がないときと同じように出ていきます。',
+  'Refused, applications fall back to IPv4 and nothing goes round the tunnel; left alone, IPv6 goes out as it would without yamabiko. Through the tunnel, the adapter needs an IPv6 address after its IPv4 one, in the network the server gives its clients, and what goes direct goes by IPv4.':
+      '拒否すると、アプリは IPv4 に切り替わり、トンネルを迂回する通信はなくなります。任せると、IPv6 は yamabiko がないときと同じように出ていきます。トンネル経由にする場合は、アダプターの IPv4 アドレスの後ろに IPv6 アドレス（サーバーがクライアントに割り当てるネットワークのもの）を書きます。直結するものは IPv4 で通ります。',
   'Refused while the tunnel is up': 'トンネル稼働中は拒否',
   'Left to the network': 'ネットワークに任せる',
+  'Through the tunnel': 'トンネル経由',
   'Networks that go direct as well': 'ほかに直結するネットワーク',
   'Ranges to keep off the tunnel beside the list above: a home network, an office.':
       '上の一覧のほかにトンネルを通さない範囲 (自宅や職場のネットワークなど)。',
@@ -487,13 +488,18 @@ const Map<String, String> ja = {
       '再起動後も保持し、このユーザー専用に暗号化します。オフにすると、保存済みのものは削除されます。',
   'Who is asked': '問い合わせ先',
   'Resolvers for names that go direct': '直結するドメイン名のリゾルバー',
-  'Asked outside the tunnel.': 'トンネルの外で問い合わせます。',
+  'Asked outside the tunnel. An address, or an https:// address to ask over HTTPS.':
+      'トンネルの外で問い合わせます。アドレス、または HTTPS で問い合わせる https:// のアドレスを書きます。',
   'Resolvers for probes': 'プローブ用のリゾルバー',
-  'Asked through the tunnel. They must honour the client-subnet option.':
-      'トンネル経由で問い合わせます。クライアントサブネット (ECS) オプションに対応している必要があります。',
+  'Asked through the tunnel. They must honour the client-subnet option. An https:// address is asked over HTTPS, and is written with an address for its host.':
+      'トンネル経由で問い合わせます。クライアントサブネット (ECS) オプションに対応している必要があります。https:// のアドレスは HTTPS で問い合わせ、ホストはアドレスで書きます。',
   'The network a probe asks for': 'プローブで名乗るネットワーク',
   'A domestic network, /16 to /24: the probe asks what a client there would be told.':
       '国内のネットワーク (/16〜/24)。プローブは、そこのクライアントならどう答えられるかを尋ねます。',
+  'Lists': 'リスト',
+  'Lists at an address are fetched again after': 'アドレスで指定したリストを取り直す間隔',
+  'A rule may name a list by its https address. A copy is kept, and fetched again once it is this old. 0 fetches a list once and keeps it.':
+      'ルールではリストを https のアドレスで指定できます。控えを保存し、この時間が過ぎると取り直します。0 なら一度だけ取得してそのまま使います。',
   'Answers kept past their time': '期限切れの応答を使い続ける時間',
   'An answer through the tunnel is given again this long after it ran out, while a new one is fetched. 0 keeps none.':
       'トンネル経由の応答は、期限が切れてもこの時間だけ再利用し、その間に新しい応答を取得します。0 なら保持しません。',
@@ -515,8 +521,8 @@ const Map<String, String> ja = {
   'For what cannot give one: a television, a console.':
       'キーを入力できない機器 (テレビやゲーム機) 用です。',
   'The adapter': 'アダプターの設定',
-  'This machine\'s address inside the tunnel, with its network. Each client of an exit has its own.':
-      'トンネル内でのこのマシンのアドレスとネットワーク。同じ出口のクライアントはそれぞれ別のものを使います。',
+  'This machine\'s address inside the tunnel, with its network. Each client of an exit has its own. With IPv6 through the tunnel, its IPv6 address follows after a comma: 10.9.0.2/24,fd09::2/64.':
+      'トンネル内でのこのマシンのアドレスとネットワーク。同じ出口のクライアントはそれぞれ別のものを使います。IPv6 をトンネル経由にする場合は、カンマの後ろに IPv6 アドレスを書きます：10.9.0.2/24,fd09::2/64。',
   'Name': '名前',
   'What the system calls the adapter.': 'システム上でのアダプター名。',
   'Largest packet': '最大パケット',
@@ -785,9 +791,9 @@ const Map<String, String> zh = {
   'Tunnel': '隧道',
   'Blocked': '已拦截',
   'As its address': '按地址',
-  'served from China, by a probe': '由境内提供（探测判定）',
+  'served domestically, by a probe': '由境内提供（探测判定）',
   'served from abroad, by a probe': '由境外提供（探测判定）',
-  'served from China, as the rest of its site': '由境内提供（与同站点一致）',
+  'served domestically, as the rest of its site': '由境内提供（与同站点一致）',
   'served from abroad, as the rest of its site': '由境外提供（与同站点一致）',
   'no rule names it': '没有匹配的规则',
   'rule {rule}': '规则 {rule}',
@@ -964,14 +970,15 @@ const Map<String, String> zh = {
   'unchanged': '不修改',
   'the pre-shared key': '预共享密钥',
   'What stays off the tunnel': '不走隧道的',
-  'Domestic addresses go direct': '境内地址直连',
-  'The built-in list of mainland China networks is kept off the tunnel.':
-      '内置的中国大陆网段列表不走隧道。',
+  'Home country': '所在国家',
+  'The networks registered to it are kept off the tunnel, and names are sorted as for a client there.':
+      '登记在该国的网段不走隧道，域名按该国客户端的视角分流。',
   'IPv6': 'IPv6',
-  'The tunnel carries IPv4. Refused, applications fall back to IPv4 and nothing goes round the tunnel; left alone, IPv6 goes out as it would without yamabiko.':
-      '隧道只承载 IPv4。拒绝时，应用会退回 IPv4，不会有流量绕过隧道；放行时，IPv6 照没有 yamabiko 时那样直接出去。',
+  'Refused, applications fall back to IPv4 and nothing goes round the tunnel; left alone, IPv6 goes out as it would without yamabiko. Through the tunnel, the adapter needs an IPv6 address after its IPv4 one, in the network the server gives its clients, and what goes direct goes by IPv4.':
+      '拒绝时，应用会退回 IPv4，不会有流量绕过隧道；放行时，IPv6 照没有 yamabiko 时那样直接出去。走隧道时，网卡地址里要在 IPv4 地址后面写上 IPv6 地址（在服务端分给客户端的网段里），直连的流量只走 IPv4。',
   'Refused while the tunnel is up': '隧道开启时拒绝',
   'Left to the network': '交给本地网络',
+  'Through the tunnel': '走隧道',
   'Networks that go direct as well': '另外直连的网段',
   'Ranges to keep off the tunnel beside the list above: a home network, an office.':
       '除上面的列表外，还要不走隧道的网段：家里的网络、办公室。',
@@ -1002,13 +1009,18 @@ const Map<String, String> zh = {
       '跨重启保留，只为当前用户加密保存。关闭后，已保留的会被删除。',
   'Who is asked': '向谁查询',
   'Resolvers for names that go direct': '直连域名用的解析器',
-  'Asked outside the tunnel.': '不经隧道查询。',
+  'Asked outside the tunnel. An address, or an https:// address to ask over HTTPS.':
+      '不经隧道查询。填地址；填 https:// 地址则用 HTTPS 查询。',
   'Resolvers for probes': '探测用的解析器',
-  'Asked through the tunnel. They must honour the client-subnet option.':
-      '经隧道查询。它们必须支持客户端子网（ECS）选项。',
+  'Asked through the tunnel. They must honour the client-subnet option. An https:// address is asked over HTTPS, and is written with an address for its host.':
+      '经隧道查询。它们必须支持客户端子网（ECS）选项。https:// 地址用 HTTPS 查询，主机要写成地址。',
   'The network a probe asks for': '探测时声称的网段',
   'A domestic network, /16 to /24: the probe asks what a client there would be told.':
       '一个境内网段，/16 到 /24：探测询问那里的客户端会得到什么回答。',
+  'Lists': '名单',
+  'Lists at an address are fetched again after': '按地址指定的名单多久重新下载',
+  'A rule may name a list by its https address. A copy is kept, and fetched again once it is this old. 0 fetches a list once and keeps it.':
+      '规则里的名单可以写 https 地址。程序保留一份副本，副本超过这个时间就重新下载。填 0 则只下载一次，之后一直用它。',
   'Answers kept past their time': '过期回答继续使用的时间',
   'An answer through the tunnel is given again this long after it ran out, while a new one is fetched. 0 keeps none.':
       '经隧道得到的回答过期后，在这段时间内仍会继续给出，同时去取新的。填 0 则不保留。',
@@ -1028,8 +1040,8 @@ const Map<String, String> zh = {
   'Devices that need no key': '不需要密钥的设备',
   'For what cannot give one: a television, a console.': '给没法提供密钥的设备：电视、游戏机。',
   'The adapter': '网卡设置',
-  'This machine\'s address inside the tunnel, with its network. Each client of an exit has its own.':
-      '这台机器在隧道内的地址和网段。同一个出口的每个客户端各用各的。',
+  'This machine\'s address inside the tunnel, with its network. Each client of an exit has its own. With IPv6 through the tunnel, its IPv6 address follows after a comma: 10.9.0.2/24,fd09::2/64.':
+      '这台机器在隧道内的地址和网段。同一个出口的每个客户端各用各的。IPv6 走隧道时，在逗号后面写 IPv6 地址：10.9.0.2/24,fd09::2/64。',
   'Name': '名称',
   'What the system calls the adapter.': '系统里这块网卡的名字。',
   'Largest packet': '最大包长',

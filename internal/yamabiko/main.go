@@ -46,7 +46,6 @@ import (
 	"github.com/AFK-in-RL/tsubasa/version"
 	"github.com/AFK-in-RL/yamabiko/internal/appengine"
 	"github.com/AFK-in-RL/yamabiko/internal/approute"
-	"github.com/AFK-in-RL/yamabiko/internal/chnroute"
 	"github.com/AFK-in-RL/yamabiko/internal/names"
 	"github.com/AFK-in-RL/yamabiko/internal/netstack"
 	"github.com/AFK-in-RL/yamabiko/internal/procmatch"
@@ -65,7 +64,7 @@ var knownKeys = map[string]bool{
 	"cc.enabled": true, "cc.compete": true,
 	"obfs.enabled": true, "obfs.prefix": true,
 	"look": true, "look-name": true,
-	"route.china-direct": true, "route.direct": true, "route.rules": true, "route.ipv6": true, "route.split": true,
+	"route.china-direct": true, "route.domestic": true, "route.direct": true, "route.rules": true, "route.refresh": true, "route.ipv6": true, "route.split": true,
 	"dns":          true,
 	"apps.enabled": true, "apps.smart-dns": true,
 	"apps.direct": true, "apps.smart": true, "apps.proxy": true,
@@ -373,14 +372,9 @@ func Main() {
 	if haveNode {
 		pinned = append(pinned, resolveNodes(ctx, nodes, activeNode.Name)...)
 	}
-	// Split tunnel: China (+ any user extras) stay direct; everything else goes
-	// through the tunnel.
-	chinaDirect := doc.Bool("route.china-direct", true)
-	var direct []string
-	if chinaDirect {
-		direct = append(direct, chnroute.CIDRs()...)
-	}
-	direct = append(direct, doc.Strs("route.direct")...)
+	// Split tunnel: the domestic networks and the config's own stay direct;
+	// everything else goes through the tunnel.
+	direct := append(domesticCIDRs(doc), doc.Strs("route.direct")...)
 
 	// The names desk reads the DNS questions on the adapter and sends each name
 	// the way its rule or a probe says (internal/names).
@@ -390,6 +384,9 @@ func Main() {
 	nc, err := parseNamesConfig(doc) // validated at startup
 	if err != nil {
 		log.Fatalf("yamabiko: %v", err)
+	}
+	if nc.SystemDomestic {
+		nc.Domestic = systemDomestic(physIdx, physName)
 	}
 	if nc.Enabled {
 		rules, err := nameRules(doc, path)
@@ -401,14 +398,14 @@ func Main() {
 			log.Fatalf("yamabiko: names: %v", err)
 		}
 		deskHosts = hosts
-		skip := append(append(append([]netip.Addr(nil), nc.Domestic...), nc.Probe...), dnsOrNone(doc)...)
+		skip := append(resolverAddrs(nc.Domestic, nc.Probe), dnsOrNone(doc)...)
 		for _, a := range pinned {
 			if ip, ok := netip.AddrFromSlice(a.IP.To4()); ok {
 				skip = append(skip, ip)
 			}
 		}
 		desk, err = newDesk(deskParts{
-			cfg: nc, rules: rules, direct: direct, skip: skip, refuse6: blockIPv6(doc),
+			cfg: nc, rules: rules, direct: direct, skip: skip, refuse6: blockIPv6(doc), carry6: carryIPv6(doc),
 			physIndex: physIdx, physName: physName,
 			write: func(p []byte) error { _, e := dev.Write(p); return e },
 			hosts: hosts,
@@ -420,8 +417,8 @@ func Main() {
 		cacheData, cacheKeyPath := cachePaths(dev.Name())
 		cache := openNamesCache(desk, nc, direct, cacheData, cacheKeyPath)
 		waitDesk = runDesk(ctx, desk, hosts, cache)
-		log.Printf("yamabiko: names desk ON — %d rules, auto=%v, domestic %v, probes ask %v for %v, tunnel answers kept %v past their TTL",
-			rules.Len(), nc.Auto, nc.Domestic, nc.Probe, nc.Subnet, nc.ServeStale)
+		log.Printf("yamabiko: names desk ON — %d rules, domestic %v, %s, tunnel answers kept %v past their TTL",
+			rules.Len(), nc.Domestic, nc.probing(), nc.ServeStale)
 	}
 	defer func() { stop(); waitDesk() }()
 	// New TCP connections bound for the tunnel go as streams when the exit
@@ -433,6 +430,11 @@ func Main() {
 	// echoed datagrams lost against none in the tunnel).
 	streamsTCP, streamsUDP := doc.Bool("streams.tcp", true), doc.Bool("streams.udp", false)
 	streams := newStreamRouter(nil, streamsTCP, streamsUDP)
+	own4, own6 := tunAddrs(doc)
+	streams.own = own4.Masked()
+	if own6.IsValid() {
+		streams.own6 = own6.Masked()
+	}
 	streamEngine, err := netstack.New(uint32(mtu), streams,
 		func(p []byte) error { _, e := dev.Write(p); return e })
 	if err != nil {
@@ -445,6 +447,9 @@ func Main() {
 	// and an answer after the engine has undone that; the streams take what
 	// both leave for the tunnel.
 	routers := relay.Routers{}
+	if carryIPv6(doc) {
+		routers = append(routers, linkOnly6{})
+	}
 	if desk != nil {
 		routers = append(routers, desk)
 	}
@@ -548,11 +553,12 @@ func Main() {
 		hosts: func() *netcfg.HostRoutes { return deskHosts }, devName: dev.Name(),
 	})
 	streams.setOpener(live) // the streams of the client a connection goes by
-	if len(lanes) > 0 {
+	if len(lanes) > 0 || desk != nil {
 		// Lanes: each is set to a node whose client runs beside the active
-		// one, and a rule that names a lane sends its names there.
+		// one, and a rule that names a lane sends its names there. Without
+		// lanes the desk's lists may still name networks to refuse.
 		_, routing, _ := laneRoutingOf(doc, desk) // validated at startup
-		if desk == nil && len(routing.nets) == 0 {
+		if len(lanes) > 0 && desk == nil && len(routing.nets) == 0 {
 			log.Print("yamabiko: [lanes]: names are not read (names.enabled = false) and no address rule names a lane: nothing goes by one")
 		}
 		if desk != nil {
@@ -610,21 +616,41 @@ func Main() {
 		log.Fatalf("yamabiko: split-route setup: %v", err)
 	}
 	defer revert()
-	log.Printf("yamabiko: split tunnel up — %d direct CIDRs (china-direct=%v), default via %s",
-		len(direct), chinaDirect, dev.Name())
+	home, _ := domesticOf(doc)
+	log.Printf("yamabiko: split tunnel up — %d direct CIDRs (domestic: %s), default via %s",
+		len(direct), home, dev.Name())
+	if desk != nil {
+		desk.TunnelUp()
+	}
 	for _, a := range pinned {
 		logWirePath(cfg.Control, a, dev.Name())
 	}
+	if desk != nil {
+		// The networks of the lists have routes of their own beside these,
+		// set again whenever a list changes.
+		if routes, err := netcfg.NewRangeRoutes(dev.Name()); err != nil {
+			log.Printf("yamabiko: names: the lists' networks get no routes of their own (%v)", err)
+		} else {
+			listRoutes.Store(&listRouting{routes: routes, through: throughResolvers(doc)})
+			defer func() { listRoutes.Store(nil); routes.Close() }()
+			routeLists(desk)
+		}
+	}
 
-	// The tunnel carries IPv4. Unless told otherwise, keep the host's IPv6 from
-	// leaving beside it: route it into the TUN, where the client refuses it and
-	// applications fall back to IPv4.
-	if blockIPv6(doc) {
+	// Unless told otherwise, keep the host's IPv6 from leaving beside the
+	// tunnel: route it into the TUN, where the client refuses it and
+	// applications fall back to IPv4, or, with route.ipv6 = "tunnel", carries
+	// it. The route is the same one.
+	if blockIPv6(doc) || carryIPv6(doc) {
 		if undo, err := netcfg.SinkIPv6(dev.Name()); err != nil {
 			log.Printf("yamabiko: IPv6 is NOT kept off the physical interface (%v); if this host has IPv6, it bypasses the tunnel", err)
 		} else {
 			defer undo()
-			log.Printf("yamabiko: IPv6 (%s) is refused while the tunnel is up; route.ipv6 = \"direct\" lets it bypass the tunnel instead", netcfg.GlobalIPv6)
+			if carryIPv6(doc) {
+				log.Printf("yamabiko: IPv6 (%s) goes through the tunnel, from %v; what goes direct goes by IPv4", netcfg.GlobalIPv6, own6.Addr())
+			} else {
+				log.Printf("yamabiko: IPv6 (%s) is refused while the tunnel is up; route.ipv6 = \"direct\" lets it bypass the tunnel instead", netcfg.GlobalIPv6)
+			}
 		}
 	}
 	// And names must resolve through the tunnel, or a wrong answer from the
@@ -640,6 +666,9 @@ func Main() {
 			log.Printf("yamabiko: DNS via the tunnel: %v (dns = [] leaves the system's resolvers alone)", servers)
 		}
 	}
+	if desk != nil {
+		go keepLists(ctx, listKeeper{cfgPath: path, desk: desk}) // lists named by their addresses, fetched now that names resolve
+	}
 	// A gateway for the devices at home: those that use this machine as their
 	// gateway go into the tunnel, or out directly, as this machine's own
 	// traffic does, their DNS through the names desk.
@@ -652,6 +681,7 @@ func Main() {
 	}
 
 	<-ctx.Done()
+	waitDesk() // its resolvers' connections close while the routes still stand
 	waitWires(live.transports()...)
 }
 
@@ -738,8 +768,8 @@ func physicalInterface() (index int, name string) {
 }
 
 // defaultDNS are the resolvers the TUN adapter is given when the config names
-// none: two public resolvers outside the China address set, so queries to them
-// are routed into the tunnel.
+// none: two public resolvers, which are cut out of the domestic networks
+// (domesticCIDRs), so queries to them are routed into the tunnel.
 var defaultDNS = []string{"1.1.1.1", "8.8.8.8"}
 
 // dnsOrNone is dnsServers for a config already validated.
@@ -772,6 +802,7 @@ func dnsServers(d *conf.Doc) ([]netip.Addr, error) {
 const (
 	routeIPv6Block  = "block"  // refuse IPv6 while the tunnel is up (the default)
 	routeIPv6Direct = "direct" // leave IPv6 to the physical interface, outside the tunnel
+	routeIPv6Tunnel = "tunnel" // carry it: tun-addr has the adapter's IPv6 address
 )
 
 // parseRouteIPv6 is the `route.ipv6` key.
@@ -779,10 +810,10 @@ func parseRouteIPv6(raw string) (string, error) {
 	switch v := strings.ToLower(strings.TrimSpace(raw)); v {
 	case "", routeIPv6Block:
 		return routeIPv6Block, nil
-	case routeIPv6Direct:
-		return routeIPv6Direct, nil
+	case routeIPv6Direct, routeIPv6Tunnel:
+		return v, nil
 	default:
-		return "", fmt.Errorf("route.ipv6 must be %q or %q, got %q", routeIPv6Block, routeIPv6Direct, raw)
+		return "", fmt.Errorf("route.ipv6 must be %q, %q or %q, got %q", routeIPv6Block, routeIPv6Direct, routeIPv6Tunnel, raw)
 	}
 }
 
@@ -790,6 +821,33 @@ func blockIPv6(d *conf.Doc) bool {
 	v, _ := parseRouteIPv6(d.Str("route.ipv6", "")) // validated at startup
 	return v == routeIPv6Block
 }
+
+func carryIPv6(d *conf.Doc) bool {
+	v, _ := parseRouteIPv6(d.Str("route.ipv6", ""))
+	return v == routeIPv6Tunnel
+}
+
+// tunAddrs are the adapter's addresses, as validated: the IPv4 one and,
+// where IPv6 is carried, the IPv6 one.
+func tunAddrs(d *conf.Doc) (v4, v6 netip.Prefix) {
+	raw := strings.TrimSpace(d.Str("tun-addr", ""))
+	if raw == "" {
+		raw = socksTunAddr
+	}
+	v4, v6, _ = netcfg.TunAddrs(raw)
+	return v4, v6
+}
+
+// linkOnly6 drops what an adapter's own IPv6 says to its link -- multicast,
+// and what is for a link-local address -- where IPv6 is carried: nobody
+// beyond the link can answer it, and an idle machine says it all the time.
+type linkOnly6 struct{}
+
+func (linkOnly6) RouteOutbound(pkt []byte) bool {
+	return len(pkt) < 40 || pkt[0]>>4 != 6 || pkt[24] != 0xff && (pkt[24] != 0xfe || pkt[25]&0xc0 != 0x80)
+}
+
+func (linkOnly6) RouteInbound([]byte) bool { return true }
 
 func parseIPv4ConfigAddr(key, raw, def string) (netip.Addr, error) {
 	raw = strings.TrimSpace(raw)

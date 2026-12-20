@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -55,6 +55,8 @@ Map<String, dynamic> fields() => {
         'names_probe': ['8.8.8.8', '8.8.4.4'],
         'names_subnet': '101.80.0.0/24',
         'names_serve_stale': '1h0m0s',
+        'route_refresh': '24h0m0s',
+        'countries': ['cn', 'jp', 'us'],
       },
       'tun_addr': '10.9.0.2/24',
       'tun': 'yamabiko0',
@@ -89,7 +91,7 @@ Map<String, dynamic> fields() => {
       'verbose': false,
       'control': '127.0.0.1:9301',
       'metrics': '',
-      'china_direct': true,
+      'domestic': 'cn',
       'direct': ['192.168.0.0/16'],
       'route_ipv6': 'block',
       'lanes': {'work': 'tokyo'},
@@ -342,6 +344,7 @@ void main() {
       'names_probe',
       'names_subnet',
       'names_serve_stale',
+      'route_refresh',
       'streams_tcp',
       'streams_udp',
       'gateway_enabled',
@@ -492,6 +495,14 @@ void main() {
     await f.open(tester);
     await f.to(tester, SettingsSection.routing);
 
+    // The home country: one of those the core has networks for, or none.
+    expect(find.descendant(of: setting('domestic'), matching: find.text('CN')),
+        findsOneWidget);
+    await choose(tester, setting('domestic'), 'JP');
+
+    // IPv6: refused, left to the network, or through the tunnel.
+    await choose(tester, setting('route_ipv6'), 'Through the tunnel');
+
     // A list: several at once, and one taken out.
     await addTo(tester, 'direct', '10.0.0.0/8, 172.16.0.0/12');
     await takeOut(tester, '192.168.0.0/16');
@@ -515,7 +526,21 @@ void main() {
         'Name the resolvers the adapter is to have, or choose the usual ones.');
     await addTo(tester, 'dns', '9.9.9.9');
 
+    // How old a list's copy may grow: the program's own figure is the hint,
+    // and its unit the one a number typed is in.
+    final refresh = find.descendant(
+        of: setting('route_refresh'), matching: find.byType(TextFormField));
+    expect(tester.widget<TextFormField>(refresh.first).initialValue, '');
+    expect(
+        find.descendant(of: setting('route_refresh'), matching: hinted('24')),
+        findsOneWidget);
+    await tester.enterText(refresh.first, '6');
+
     var sent = (await f.save(tester))!;
+    expect(sent['route_refresh'], '6h');
+    expect(sent['route_ipv6'], 'tunnel');
+    expect(sent['domestic'], 'jp');
+    expect(sent.containsKey('china_direct'), isFalse);
     expect(sent['direct'], ['10.0.0.0/8', '172.16.0.0/12']);
     expect(sent['route_rules'], [
       'cidr,198.51.100.0/24,work',
@@ -527,8 +552,10 @@ void main() {
 
     // The system's own: an empty list, which is not the same as none.
     await choose(tester, setting('dns-mode'), "The system's, left as they are");
+    await choose(tester, setting('domestic'), 'None');
     sent = (await f.save(tester))!;
     expect(sent['dns'], <String>[]);
+    expect(sent['domestic'], 'none');
   });
 
   testWidgets(

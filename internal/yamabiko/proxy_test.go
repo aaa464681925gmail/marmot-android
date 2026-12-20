@@ -25,12 +25,7 @@ func TestRunProxyFetchesThroughAnExit(t *testing.T) {
 	const password = "a test password, not used anywhere else"
 	t.Setenv("TSUBASA_PASSWORD", "")
 	page := strings.Repeat("the page behind the exit. ", 4000)
-	// The exit opens no connection to its own loopback, so the site listens
-	// on another of this host's addresses.
-	siteLn, err := net.Listen("tcp", net.JoinHostPort(ownAddress(t), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	siteLn, siteAt := listenSite(t)
 	site := &httptest.Server{Listener: siteLn, Config: &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, page) })}}
 	site.Start()
 	defer site.Close()
@@ -48,7 +43,7 @@ func TestRunProxyFetchesThroughAnExit(t *testing.T) {
 	}
 	defer sink.Close()
 	srv := relay.NewServer(srvConn, sink.LocalAddr().(*net.UDPAddr), relay.Config{
-		PSK: pskFor(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true,
+		PSK: pskFor(password), Win: sizing.Window{}, MaxWire: 1452, Policy: sizing.Auto, Streams: true, Dial: toSite,
 	})
 	go srv.Run(ctx)
 
@@ -87,12 +82,12 @@ calibrate = false
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
-	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", siteLn.Addr(), siteLn.Addr())
+	fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", siteAt, siteAt)
 	br := bufio.NewReader(conn)
 	if resp, err := http.ReadResponse(br, nil); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("CONNECT through the proxy: %v, %v", resp, err)
 	}
-	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", siteLn.Addr())
+	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", siteAt)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil {
 		t.Fatalf("a fetch through the proxy: %v", err)
@@ -128,6 +123,36 @@ calibrate = false
 			t.Errorf("%s: RunProxy returned %v, want an error naming %q", bad.name, err, bad.want)
 		}
 	}
+}
+
+// behind is where the tests say their site is: an address no host has. The
+// site listens on this host's loopback, since a listener on another of this
+// host's addresses has Windows ask about every new test binary. An exit opens
+// nothing to its own loopback, so the tests' exits dial with toSite, and so
+// does what a tunnel sends out from here.
+const behind = "192.0.2.80"
+
+// listenSite is the site's listener, and where the tests are to ask for it.
+func listenSite(t *testing.T) (ln net.Listener, at string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := outsideDialer
+	outsideDialer = dialFunc(toSite)
+	t.Cleanup(func() { outsideDialer = was })
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	return ln, net.JoinHostPort(behind, port)
+}
+
+// toSite opens what is asked for at behind on this host's loopback, and
+// anything else as asked.
+func toSite(ctx context.Context, network, addr string) (net.Conn, error) {
+	if host, port, _ := net.SplitHostPort(addr); host == behind {
+		addr = net.JoinHostPort("127.0.0.1", port)
+	}
+	return (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, network, addr)
 }
 
 // ownAddress is an address of this host that is not its loopback; a host with

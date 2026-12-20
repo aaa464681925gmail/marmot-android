@@ -8,7 +8,6 @@ import (
 	"errors"
 	"log"
 	"net"
-	"net/netip"
 	"strings"
 	"time"
 
@@ -91,10 +90,8 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
 
-	localPfx, err := socksLocalPrefix(doc)
-	if err != nil {
-		return errors.New("socks mode needs a valid tun-addr (the inner source address): " + err.Error())
-	}
+	localPfx, local6 := tunAddrs(doc) // validated at startup
+
 	resolver, err := parseIPv4ConfigAddr("apps.smart-dns", doc.Str("apps.smart-dns", "1.1.1.1"), "1.1.1.1")
 	if err != nil {
 		return err
@@ -113,6 +110,11 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 		return err
 	}
 	defer ns.Close()
+	if local6.IsValid() { // IPv6 is carried: a target that is an IPv6 address is reached as packets too
+		if err := ns.AddAddress(local6.Addr()); err != nil {
+			return err
+		}
+	}
 	go ns.Run(ctx)
 	app := &originatorApp{ns: ns, q: q}
 
@@ -231,10 +233,5 @@ func runSocksMode(parent context.Context, doc *conf.Doc, cfg relay.Config, addrs
 	}
 }
 
-func socksLocalPrefix(doc *conf.Doc) (netip.Prefix, error) {
-	addr := strings.TrimSpace(doc.Str("tun-addr", ""))
-	if addr == "" {
-		addr = "10.9.0.2/24"
-	}
-	return netip.ParsePrefix(addr)
-}
+// socksTunAddr is the inner source address of a proxy whose config names none.
+const socksTunAddr = "10.9.0.2/24"

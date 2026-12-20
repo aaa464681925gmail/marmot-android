@@ -20,8 +20,7 @@ func TestSocksAddressSurvivesGUIRoundTrip(t *testing.T) {
 	if err := validateYamabikoDoc(doc); err != nil {
 		t.Fatal(err)
 	}
-	pfx, err := socksLocalPrefix(doc)
-	if err != nil || pfx.String() != "10.9.0.2/24" {
-		t.Fatalf("GUI round trip changed SOCKS address: %s, %v", pfx, err)
+	if pfx, six := tunAddrs(doc); pfx.String() != "10.9.0.2/24" || six.IsValid() {
+		t.Fatalf("GUI round trip changed SOCKS address: %s, %v", pfx, six)
 	}
 }

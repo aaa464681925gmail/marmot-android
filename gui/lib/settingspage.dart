@@ -5,7 +5,7 @@
 
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'l10n.dart';
@@ -1131,21 +1131,30 @@ class _SettingsViewState extends State<SettingsView> {
 
   List<Widget> _routing() => [
         Group(title: tr('What stays off the tunnel'), children: [
-          _switch(
-              'china_direct',
-              tr('Domestic addresses go direct'),
-              tr('The built-in list of mainland China networks is kept off the '
-                  'tunnel.'),
-              whenAbsent: true),
+          _choice(
+              'domestic',
+              tr('Home country'),
+              tr('The networks registered to it are kept off the tunnel, and '
+                  'names are sorted as for a client there.'),
+              {
+                'none': tr('None'),
+                for (final c in _strs(_defaults['countries']))
+                  c: c.toUpperCase()
+              },
+              whenAbsent: 'cn'),
           _choice(
               'route_ipv6',
               tr('IPv6'),
-              tr('The tunnel carries IPv4. Refused, applications fall back to '
-                  'IPv4 and nothing goes round the tunnel; left alone, IPv6 '
-                  'goes out as it would without yamabiko.'),
+              tr('Refused, applications fall back to IPv4 and nothing goes '
+                  'round the tunnel; left alone, IPv6 goes out as it would '
+                  'without yamabiko. Through the tunnel, the adapter needs '
+                  'an IPv6 address after its IPv4 one, in the network the '
+                  'server gives its clients, and what goes direct goes by '
+                  'IPv4.'),
               {
                 'block': tr('Refused while the tunnel is up'),
                 'direct': tr('Left to the network'),
+                'tunnel': tr('Through the tunnel'),
               },
               whenAbsent: 'block'),
           _list(
@@ -1154,6 +1163,15 @@ class _SettingsViewState extends State<SettingsView> {
               tr('Ranges to keep off the tunnel beside the list above: a home '
                   'network, an office.'),
               hint: '192.168.0.0/16'),
+        ]),
+        Group(title: tr('Lists'), children: [
+          _duration(
+              'route_refresh',
+              tr('Lists at an address are fetched again after'),
+              tr('A rule may name a list by its https address. A copy is '
+                  'kept, and fetched again once it is this old. 0 fetches a '
+                  'list once and keeps it.'),
+              whenEmpty: '${_defaults['route_refresh'] ?? ''}'),
         ]),
         Group(
             title: tr('Rules about addresses'),
@@ -1306,15 +1324,19 @@ class _SettingsViewState extends State<SettingsView> {
                   whenAbsent: true),
             ]),
         Group(title: tr('Who is asked'), children: [
-          _list('names_domestic', tr('Resolvers for names that go direct'),
-              tr('Asked outside the tunnel.'),
+          _list(
+              'names_domestic',
+              tr('Resolvers for names that go direct'),
+              tr('Asked outside the tunnel. An address, or an https:// '
+                  'address to ask over HTTPS.'),
               hint: '223.5.5.5',
               whenAbsent: _strs(_defaults['names_domestic'])),
           _list(
               'names_probe',
               tr('Resolvers for probes'),
               tr('Asked through the tunnel. They must honour the '
-                  'client-subnet option.'),
+                  'client-subnet option. An https:// address is asked over '
+                  'HTTPS, and is written with an address for its host.'),
               hint: '8.8.8.8',
               whenAbsent: _strs(_defaults['names_probe'])),
           _text(
@@ -1395,7 +1417,9 @@ class _SettingsViewState extends State<SettingsView> {
                 'tun_addr',
                 tr('Address'),
                 tr('This machine\'s address inside the tunnel, with its '
-                    'network. Each client of an exit has its own.'),
+                    'network. Each client of an exit has its own. With IPv6 '
+                    'through the tunnel, its IPv6 address follows after a '
+                    'comma: 10.9.0.2/24,fd09::2/64.'),
                 hint: '10.9.0.2/24'),
             _text('tun', tr('Name'), tr('What the system calls the adapter.'),
                 hint: 'yamabiko0'),

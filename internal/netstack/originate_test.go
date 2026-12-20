@@ -225,3 +225,90 @@ func TestOriginatorUDPRoundTrip(t *testing.T) {
 		t.Fatalf("read %q, %v", buf[:n], err)
 	}
 }
+
+// With an IPv6 address the stack reaches IPv6 targets from it: a TCP dial
+// sends its SYN, and a UDP socket's datagram leaves and its answer is read.
+// Without one such a target is refused.
+func TestOriginatorReachesIPv6FromItsIPv6Address(t *testing.T) {
+	txCh := make(chan []byte, 32)
+	o, err := NewOriginator(1500, netip.MustParseAddr("10.0.0.2"), netip.Addr{},
+		func(b []byte) error { txCh <- append([]byte(nil), b...); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go o.Run(ctx)
+	for _, network := range []string{"tcp", "udp"} {
+		soon, stop := context.WithTimeout(ctx, time.Second)
+		_, err := o.DialContext(soon, network, "[2001:db8::5]:4500")
+		waited := soon.Err() != nil
+		if stop(); err == nil || waited {
+			t.Fatalf("%s to an IPv6 target from a stack with no IPv6 address: %v (waited out: %v)", network, err, waited)
+		}
+	}
+	own, far := netip.MustParseAddr("fd09::2"), netip.MustParseAddr("2001:db8::5")
+	if err := o.AddAddress(own); err != nil {
+		t.Fatal(err)
+	}
+	ownAddr, farAddr := tcpip.AddrFromSlice(own.AsSlice()), tcpip.AddrFromSlice(far.AsSlice())
+	// next is the first packet of proto the stack sends to far.
+	next := func(proto tcpip.TransportProtocolNumber) header.IPv6 {
+		t.Helper()
+		deadline := time.After(3 * time.Second)
+		for {
+			select {
+			case pkt := <-txCh:
+				if len(pkt) < header.IPv6MinimumSize || pkt[0]>>4 != 6 {
+					continue
+				}
+				if ip := header.IPv6(pkt); ip.NextHeader() == uint8(proto) && ip.DestinationAddress() == farAddr {
+					if ip.SourceAddress() != ownAddr {
+						t.Fatalf("sent from %v, want %v", ip.SourceAddress(), own)
+					}
+					return ip
+				}
+			case <-deadline:
+				t.Fatalf("no packet of protocol %d left the stack for %v", proto, far)
+			}
+		}
+	}
+
+	go func() {
+		if c, err := o.DialContext(ctx, "tcp6", "[2001:db8::5]:443"); err == nil {
+			c.Close()
+		}
+	}()
+	if syn := header.TCP(next(header.TCPProtocolNumber).Payload()); !syn.Flags().Contains(header.TCPFlagSyn) || syn.DestinationPort() != 443 {
+		t.Fatalf("the first TCP segment has flags %v for port %d", syn.Flags(), syn.DestinationPort())
+	}
+
+	c, err := o.DialContext(ctx, "udp6", "[2001:db8::5]:4500")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	sent := header.UDP(next(header.UDPProtocolNumber).Payload())
+	if sent.DestinationPort() != 4500 || string(sent.Payload()) != "ping" {
+		t.Fatalf("sent to port %d: %q", sent.DestinationPort(), sent.Payload())
+	}
+	payload := []byte("pong")
+	reply := make([]byte, header.IPv6MinimumSize+header.UDPMinimumSize+len(payload))
+	header.IPv6(reply).Encode(&header.IPv6Fields{PayloadLength: uint16(header.UDPMinimumSize + len(payload)),
+		TransportProtocol: header.UDPProtocolNumber, HopLimit: 64, SrcAddr: farAddr, DstAddr: ownAddr})
+	u := header.UDP(reply[header.IPv6MinimumSize:])
+	u.Encode(&header.UDPFields{SrcPort: 4500, DstPort: sent.SourcePort(), Length: uint16(header.UDPMinimumSize + len(payload))})
+	copy(u.Payload(), payload)
+	xsum := header.PseudoHeaderChecksum(header.UDPProtocolNumber, farAddr, ownAddr, uint16(len(u)))
+	u.SetChecksum(^u.CalculateChecksum(checksum.Checksum(payload, xsum)))
+	o.Inject(reply)
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	buf := make([]byte, 64)
+	if n, err := c.Read(buf); err != nil || string(buf[:n]) != "pong" {
+		t.Fatalf("read %q, %v", buf[:n], err)
+	}
+}

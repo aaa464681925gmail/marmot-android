@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/AFK-in-RL/tsubasa/conf"
+	"github.com/AFK-in-RL/yamabiko/internal/countries"
 	"github.com/AFK-in-RL/yamabiko/internal/subscribe"
 )
 
@@ -20,6 +21,9 @@ type fieldDefaults struct {
 	NamesProbe    []string `json:"names_probe"`
 	NamesSubnet   string   `json:"names_subnet"`
 	NamesStale    string   `json:"names_serve_stale"`
+	RouteRefresh  string   `json:"route_refresh"`
+	// Countries is every code route.domestic takes, for a form's choice.
+	Countries []string `json:"countries"`
 }
 
 // cfgFields is the structured, GUI-friendly view of a yamabiko config. The
@@ -73,7 +77,7 @@ type cfgFields struct {
 	ObfsPrefix  string         `json:"obfs_prefix"`
 	Look        string         `json:"look"`      // "none", "quic" or "tls"
 	LookName    string         `json:"look_name"` // the server name the look asks for
-	ChinaDirect bool           `json:"china_direct"`
+	Domestic    string         `json:"domestic"`  // route.domestic: a country's code, or "none"
 	Direct      []string       `json:"direct"`
 	RouteRules  []string       `json:"route_rules"`
 	// RouteIPv6 is "block" (refuse IPv6 while the tunnel is up; the default) or
@@ -85,10 +89,13 @@ type cfgFields struct {
 	// RouteSplit is route.split, read where the adapter is the system's;
 	// absent stays absent.
 	RouteSplit string `json:"route_split,omitempty"`
-	Control    string `json:"control"`
-	Metrics    string `json:"metrics"`
-	Reorder    bool   `json:"reorder"`
-	Paths      int    `json:"paths"`
+	// RouteRefresh is route.refresh, how old the copy of a list at an address
+	// may grow; absent stays absent.
+	RouteRefresh string `json:"route_refresh,omitempty"`
+	Control      string `json:"control"`
+	Metrics      string `json:"metrics"`
+	Reorder      bool   `json:"reorder"`
+	Paths        int    `json:"paths"`
 	// Per-app routing (model B). AppsEnabled turns the per-flow router on;
 	// AppsSmartDNS is the overseas resolver smart-bucket DNS is steered to. The
 	// three buckets hold exe names: direct = bypass tunnel; smart = overseas DNS
@@ -144,6 +151,10 @@ func fieldsFromDoc(d *conf.Doc) cfgFields {
 			}
 		}
 	}
+	home, err := domesticOf(d)
+	if err != nil {
+		home = strings.TrimSpace(d.Str("route.domestic", "")) // as written, for the form to show and the save to refuse
+	}
 	return cfgFields{
 		Exits:       exits,
 		Nodes:       d.Strs("nodes"),
@@ -151,10 +162,12 @@ func fieldsFromDoc(d *conf.Doc) cfgFields {
 		HasPassword: d.Str("password", "") != "",
 		Defaults: &fieldDefaults{
 			DNS:           append([]string{}, defaultDNS...),
-			NamesDomestic: append([]string{}, defaultDomesticDNS...),
+			NamesDomestic: domesticResolversShown(home),
 			NamesProbe:    append([]string{}, defaultProbeDNS...),
-			NamesSubnet:   defaultProbeSubnet,
+			NamesSubnet:   probeSubnetOf(home),
 			NamesStale:    defaultServeStale.String(),
+			RouteRefresh:  listsEvery.String(),
+			Countries:     countries.Codes(),
 		},
 		Active:         d.Str("active", ""),
 		TunAddr:        d.Str("tun-addr", ""),
@@ -186,11 +199,12 @@ func fieldsFromDoc(d *conf.Doc) cfgFields {
 		ObfsPrefix:     d.Str("obfs.prefix", "none"),
 		Look:           lookField(d),
 		LookName:       strings.TrimSpace(d.Str("look-name", "")),
-		ChinaDirect:    d.Bool("route.china-direct", true),
+		Domestic:       home,
 		Direct:         d.Strs("route.direct"),
 		RouteRules:     d.Strs("route.rules"),
 		RouteIPv6:      d.Str("route.ipv6", routeIPv6Block),
 		RouteSplit:     d.Str("route.split", ""),
+		RouteRefresh:   d.Str("route.refresh", ""),
 		DNS:            dnsField(d),
 		Control:        d.Str("control", ""),
 		Metrics:        d.Str("metrics", ""),
@@ -405,7 +419,10 @@ func composeTOML(f cfgFields, password string) string {
 	fmt.Fprintf(&b, "harq = %v\n", f.FECHARQ) // on unless turned off, so an off must be written out
 	fmt.Fprintf(&b, "\n[cc]\nenabled = %v\ncompete = %v\n", f.CCEnabled, f.CCCompete)
 	fmt.Fprintf(&b, "\n[obfs]\nenabled = %v\nprefix = %s\n", f.ObfsEnabled, q(f.ObfsPrefix))
-	fmt.Fprintf(&b, "\n[route]\nchina-direct = %v\n", f.ChinaDirect)
+	fmt.Fprintf(&b, "\n[route]\n")
+	if home := strings.ToLower(strings.TrimSpace(f.Domestic)); home != "" { // left out, it is the default
+		fmt.Fprintf(&b, "domestic = %s\n", q(home))
+	}
 	if len(f.Direct) > 0 {
 		fmt.Fprintf(&b, "direct = %s\n", arr(f.Direct))
 	}
@@ -414,6 +431,9 @@ func composeTOML(f cfgFields, password string) string {
 	}
 	if v := strings.TrimSpace(f.RouteIPv6); v != "" {
 		fmt.Fprintf(&b, "ipv6 = %s\n", q(v))
+	}
+	if v := strings.TrimSpace(f.RouteRefresh); v != "" {
+		fmt.Fprintf(&b, "refresh = %s\n", q(v))
 	}
 	if v := strings.TrimSpace(f.RouteSplit); v != "" {
 		fmt.Fprintf(&b, "split = %s\n", q(v))
