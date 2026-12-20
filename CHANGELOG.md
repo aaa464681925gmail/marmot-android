@@ -13,6 +13,16 @@ What yamabiko and the server it connects to settle in the handshake is still
 the tsubasa **wire protocol version** and what each can do;
 `yamabiko -version` prints the release and that version both.
 
+## 300.05 — 2026-12-20
+
+yamabiko 300.05 and a server of 300.04 or 1.0.0-rc.3 work together;
+nothing on the wire changed.
+
+- **Error correction takes a third to a sixth of the processor time it did**
+  on a processor with AVX-512 and GFNI, making repairs of what is sent and
+  rebuilding what was lost of what arrives. The numbers are in tsubasa's
+  changelog.
+
 ## 300.04 — 2026-12-20
 
 ### New
