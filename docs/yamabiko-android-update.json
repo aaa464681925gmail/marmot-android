@@ -1,22 +1,22 @@
 {
-  "version": "2.9.10",
-  "notes": "2.9.10: 流量页 日/周/月 跨度（30 天明细账本）；多路径轨道只显示设定的并发数，试探轨道单列一行；呼吸光斑降到 15fps + 独立图层，周/月账本降频刷新",
-  "publishedAt": "2026-12-20T04:31:47Z",
+  "version": "2.9.11",
+  "notes": "2.9.11: 通透玻璃（液体玻璃卡片、呼吸光斑、悬浮玻璃底栏）默认开启，旧的设计参数会自动切到玻璃一次；安卓上传流发送缓冲封顶 1 MiB 省内存",
+  "publishedAt": "2026-12-20T04:54:42Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.10.apk",
-      "size": 32093647,
-      "sha256": "64b23bb6bfc1a76db4f416ad1bb49864dc6746a0a95755aa3cda30a9c2081593"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.11.apk",
+      "size": 32098351,
+      "sha256": "61e014bd38ab69d8a9a291c050343c016dfe9d574f45ab9970ab2f93074f272c"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.10.apk",
-      "size": 29515357,
-      "sha256": "4a46dc5e1db831f52e037e69298a09efec8bb61c99610b3464a157f2f39c3b92"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.11.apk",
+      "size": 29520937,
+      "sha256": "1c6e64c06befd33ee1520ec9ea1aee6de11f818f9d7af7ac870f0a43ce708503"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.10.apk",
-      "size": 34339396,
-      "sha256": "84500f3e50df551963d41c7e145728031c5554d2aed4e4c9aef551c2129f56ac"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.11.apk",
+      "size": 34344484,
+      "sha256": "a989b4d5c32009fb696dbc189d668c44f781b475197a24432078bf066811fd7d"
     }
   }
 }
