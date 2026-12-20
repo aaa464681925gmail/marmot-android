@@ -42,7 +42,7 @@ void main() {
     expect(wild.typeSize, 1.15);
     expect(wild.blur, 0);
     expect(wild.shadow, 1.5);
-    expect(wild.glass, false);
+    expect(wild.glass, true);
   });
 
   test('design set() notifies and persists', () async {
@@ -59,6 +59,27 @@ void main() {
     await Design.instance.load();
     expect(Design.instance.tokens.radius, 1.3);
   });
+
+  test(
+    'glass is on by default and an old saved design turns it on once',
+    () async {
+      expect(DesignTokens.defaults.glass, isTrue);
+
+      // A design saved before 2.9.11: glass off, no marker.
+      SharedPreferences.setMockInitialValues({
+        'design': '{"radius":1.2,"density":1.0,"typeSize":1.0,"blur":18.0,"shadow":1.0,"glass":false}',
+      });
+      Design.instance.tokens = DesignTokens.defaults;
+      await Design.instance.load();
+      expect(Design.instance.tokens.glass, isTrue);
+      expect(Design.instance.tokens.radius, 1.2);
+
+      // From then on the switch is the user's own: off sticks across a reload.
+      await Design.instance.set(Design.instance.tokens.copyWith(glass: false));
+      await Design.instance.load();
+      expect(Design.instance.tokens.glass, isFalse);
+    },
+  );
 
   testWidgets('density scales card padding', (tester) async {
     final key = GlobalKey();

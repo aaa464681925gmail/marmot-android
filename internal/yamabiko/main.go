@@ -104,9 +104,19 @@ type prepared struct {
 // hold a quarter of it between them, and never less than the 64 kB the
 // stream layer is tested with. The rate does not pay for it: over a
 // simulated path of 100 Mbit/s and 160 ms, 96 MB went in 9.2 s with 64 kB,
-// with 1.1 MB and with 8 MB alike.
-func sendBufferFor(limit int64) int {
+// with 1.1 MB and with 8 MB alike. An Android build holds 1 MiB per stream
+// whatever the limit (see sendBufferForOS).
+func sendBufferFor(limit int64) int { return sendBufferForOS(runtime.GOOS, limit) }
+
+func sendBufferForOS(goos string, limit int64) int {
 	const own = 8 << 20
+	// Android: the OS stops a VPN service that holds too much memory, and a
+	// phone path never needs the desktop bound. 1 MiB per upload stream is
+	// what the stream layer was tested at with the same rate; the rest of
+	// the buffer is left to the path.
+	if goos == "android" {
+		return 1 << 20
+	}
 	if limit/32 >= own {
 		return 0
 	}

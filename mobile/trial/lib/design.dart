@@ -29,7 +29,8 @@ class DesignTokens {
   final double shadow;
 
   /// Frosted (liquid glass) surfaces, or flat cards separated by tone alone.
-  /// The default is flat: the Material look the Android client is styled on.
+  /// On by default: the liquid-glass materials (blurred backdrop, rim, floating
+  /// tab bar) are the app's look; turn it off for plain flat cards.
   final bool glass;
 
   const DesignTokens({
@@ -38,7 +39,7 @@ class DesignTokens {
     this.typeSize = 1,
     this.blur = 18,
     this.shadow = 1,
-    this.glass = false,
+    this.glass = true,
   });
 
   static const DesignTokens defaults = DesignTokens();
@@ -68,6 +69,9 @@ class DesignTokens {
     'blur': blur,
     'shadow': shadow,
     'glass': glass,
+    // Marks a save made after glass became the default (2.9.11). An older
+    // save has no marker and is switched to glass once when loaded.
+    'glassDefault': true,
   };
 
   factory DesignTokens.fromJson(Map<String, dynamic> j) {
@@ -82,7 +86,7 @@ class DesignTokens {
       typeSize: d('typeSize', 1).clamp(0.9, 1.15),
       blur: d('blur', 18).clamp(0, 30),
       shadow: d('shadow', 1).clamp(0, 1.5),
-      glass: j['glass'] is bool ? j['glass'] as bool : false,
+      glass: j['glass'] is bool ? j['glass'] as bool : true,
     );
   }
 }
@@ -101,7 +105,14 @@ class Design extends ChangeNotifier {
     final raw = sp.getString(_prefsKey);
     if (raw == null) return;
     try {
-      tokens = DesignTokens.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      tokens = DesignTokens.fromJson(j);
+      // 2.9.11: frosted glass became the default look. A design saved before
+      // that (glass off, no marker) turns it on once; from then on the file
+      // carries the marker and an explicit "off" sticks.
+      if (j['glassDefault'] != true) {
+        await set(tokens.copyWith(glass: true));
+      }
     } catch (_) {
       // A damaged value falls back to the defaults.
     }
