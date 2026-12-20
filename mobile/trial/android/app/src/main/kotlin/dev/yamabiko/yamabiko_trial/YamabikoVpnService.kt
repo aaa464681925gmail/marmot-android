@@ -13,6 +13,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
@@ -333,7 +336,23 @@ class YamabikoVpnService : VpnService() {
     private fun readLoop(input: FileInputStream, ch: FileChannel) {
         val buf = ByteBuffer.allocateDirect(65535)
         val batch = ByteArrayOutputStream(64 * 1500)
+        val pfd = tun ?: return
+        val pollFd = StructPollfd().apply {
+            fd = pfd.fileDescriptor
+            events = OsConstants.POLLIN.toShort()
+        }
         while (running) {
+            // The adapter's fd does not block a read that has nothing to give:
+            // FileChannel.read answers 0 at once, and asking again in a loop
+            // kept one core at 100% for as long as the tunnel sat idle. poll()
+            // sleeps until a packet is there, so idle costs nothing.
+            val ready = try {
+                Os.poll(arrayOf(pollFd), -1)
+            } catch (_: Throwable) {
+                break
+            }
+            if (!running) break
+            if (ready <= 0) continue
             buf.clear()
             val n = try {
                 ch.read(buf)
@@ -342,7 +361,15 @@ class YamabikoVpnService : VpnService() {
             } catch (_: Throwable) {
                 break
             }
-            if (n <= 0) continue
+            if (n < 0) break
+            if (n == 0) {
+                try {
+                    Thread.sleep(2)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                continue
+            }
             if (!running) break
             batch.reset()
             putPacket(batch, buf, n)

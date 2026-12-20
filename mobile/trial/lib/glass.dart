@@ -362,27 +362,81 @@ class LiquidBackdrop extends StatefulWidget {
 }
 
 class _LiquidBackdropState extends State<LiquidBackdrop>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _c;
   final ValueNotifier<double> _t = ValueNotifier<double>(0);
   Timer? _tick;
+  Timer? _idle;
+  bool _visible = true;
+  bool _awake = true;
+
+  /// A slow breath nobody is looking at is heat: the painter rests until a
+  /// touch wakes it again. 20 s of no touch is long enough to be unnoticed.
+  static const _idleAfter = Duration(seconds: 20);
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _c = AnimationController(vsync: this, duration: const Duration(seconds: 26))
       ..repeat(reverse: true);
     // Three full-screen gradients every vsync is heat for a 26-second slow
-    // breath: the painter is fed at 15 fps instead. The controller still
-    // follows TickerMode, so a covered route or a background app stops it.
-    _tick = Timer.periodic(const Duration(milliseconds: 66), (_) {
+    // breath: the painter is fed at 8 fps instead. The timer is itself a
+    // wake-up, so it runs only while the app is on screen and in use.
+    _startTick();
+    _armIdle();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final visible = state == AppLifecycleState.resumed;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (visible) {
+      _wake();
+    } else {
+      _idle?.cancel();
+      _stopTick();
+      _c.stop();
+    }
+  }
+
+  void _armIdle() {
+    _idle?.cancel();
+    _idle = Timer(_idleAfter, () {
+      if (!_awake) return;
+      _awake = false;
+      _stopTick();
+      _c.stop();
+    });
+  }
+
+  /// A touch: the breath runs again, and stays up while the user is here.
+  void _wake() {
+    _awake = true;
+    if (_visible && Design.instance.tokens.glass) {
+      if (!_c.isAnimating) _c.repeat(reverse: true);
+      _startTick();
+    }
+    _armIdle();
+  }
+
+  void _startTick() {
+    _tick ??= Timer.periodic(const Duration(milliseconds: 125), (_) {
       if (_c.value != _t.value) _t.value = _c.value;
     });
   }
 
+  void _stopTick() {
+    _tick?.cancel();
+    _tick = null;
+  }
+
   @override
   void dispose() {
-    _tick?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _idle?.cancel();
+    _stopTick();
     _t.dispose();
     _c.dispose();
     super.dispose();
@@ -398,39 +452,47 @@ class _LiquidBackdropState extends State<LiquidBackdrop>
         if (!t.glass) {
           // Flat: one calm tone behind white cards, no blobs to bend. Stop the
           // clock too: a hidden animation still asks for a frame every vsync.
+          _stopTick();
           if (_c.isAnimating) _c.stop();
           return ColoredBox(
             color: dark ? const Color(0xFF0E1015) : YamabikoColors.field,
             child: widget.child,
           );
         }
-        if (!_c.isAnimating) _c.repeat(reverse: true);
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: ColoredBox(
-                color: dark ? YamabikoColors.fieldDark : YamabikoColors.field,
+        if (_visible && _awake) {
+          _startTick();
+          if (!_c.isAnimating) _c.repeat(reverse: true);
+        }
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _wake(),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: ColoredBox(
+                  color: dark ? YamabikoColors.fieldDark : YamabikoColors.field,
+                ),
               ),
-            ),
-            Positioned.fill(
-              // Its own layer: the blobs repaint 15 times a second without
-              // dragging the page above them through a repaint.
-              child: RepaintBoundary(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _t,
-                  builder: (context, v, _) => CustomPaint(
-                    painter: _BlobPainter(
-                      dark: dark,
-                      accent: YamabikoColors.green,
-                      soft: YamabikoColors.greenSoft,
-                      t: v,
+              Positioned.fill(
+                // Its own layer: the blobs repaint 8 times a second without
+                // dragging the page above them through a repaint.
+                child: RepaintBoundary(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _t,
+                    builder: (context, v, _) => CustomPaint(
+                      painter: _BlobPainter(
+                        dark: dark,
+                        accent: YamabikoColors.green,
+                        soft: YamabikoColors.greenSoft,
+                        t: v,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            widget.child,
-          ],
+              widget.child,
+            ],
+          ),
         );
       },
     );
