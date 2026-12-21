@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yamabiko_core/yamabiko_core.dart';
 
 import 'config.dart';
+import 'custom_rule_sets.dart';
 import 'models.dart';
 import 'theme.dart';
 import 'update.dart';
@@ -160,6 +161,15 @@ class AppState extends ChangeNotifier {
 
   // ---- 分流: name rules, lanes and the subscription ----
   List<NameRule> nameRules = [];
+  late final CustomRuleSetStore customSets = CustomRuleSetStore(
+    format: RuleFormat.clash,
+    filesDir: YamabikoCore.filesDir,
+    notify: notifyListeners,
+    onChanged: () async {
+      await _syncPackRules();
+      if (isConnected) await restart();
+    },
+  );
   Map<String, String> lanes = {}; // lane name → node name
   String subUrl = '';
   List<String> subNodes = []; // the node names the subscription last gave
@@ -324,6 +334,8 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
     await _loadRuleBook();
     _autoRefreshRuleBook();
+    await customSets.load();
+    unawaited(customSets.autoRefresh());
     await _syncPackRules();
     _autoRefreshRulesPack();
     notifyListeners();
@@ -385,6 +397,15 @@ class AppState extends ChangeNotifier {
           lanes: lanes,
           nodes: nodes,
         );
+        // The Quick Settings tile runs outside Flutter: keep the last config
+        // where the native tile activity can read it.
+        final spire = await SharedPreferences.getInstance();
+        await spire.setString('tileToml', toml);
+        await spire.setString(
+          'tilePerAppMode',
+          perAppMode == 'off' ? '' : perAppMode,
+        );
+        await spire.setString('tilePerAppJson', jsonEncode(perApp));
         // A failed attempt may have left the system VPN up: the service
         // raises the tunnel itself, so the old adapter must be down first.
         try {
@@ -407,6 +428,8 @@ class AppState extends ChangeNotifier {
         _vpnExpected = true;
         conn = ConnState.connected;
         connectedAt = DateTime.now();
+        final sp = await SharedPreferences.getInstance();
+        await sp.setBool('tileAuthorized', true);
         _resetMetrics();
         _startPolling();
         _startHop(node);
@@ -784,7 +807,12 @@ class AppState extends ChangeNotifier {
         if (File('$dir/lists/${l.file}').existsSync())
           NameRule(NameRule.listKind, '$dir/lists/${l.file}', l.verdict),
     ];
-    final next = [...manual, ...want];
+    final custom = <NameRule>[
+      for (final f in customSets.files)
+        if (File(f.path).existsSync())
+          NameRule(NameRule.listKind, f.path, f.verdict),
+    ];
+    final next = [...manual, ...want, ...custom];
     var same = next.length == nameRules.length;
     if (same) {
       for (var i = 0; i < next.length; i++) {

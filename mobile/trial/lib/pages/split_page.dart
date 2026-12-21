@@ -8,6 +8,7 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
+import '../custom_rule_sets_page.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -377,6 +378,35 @@ class _NamesViewState extends State<_NamesView> {
                       ),
                     ),
                 ],
+              ),
+            ),
+            AppCard(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: ListTile(
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                leading: const Icon(Icons.link, size: 20),
+                title: const Text('自定义规则集', style: TextStyle(fontSize: 14)),
+                subtitle: Text(
+                  s.customSets.files.isEmpty
+                      ? '从 URL 下载域名 / IP 规则集，走直连或隧道'
+                      : '${s.customSets.files.length} 个规则集 · '
+                            '${_comma(s.customSets.totalRules)} 条',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: YamabikoColors.muted(context),
+                  ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: YamabikoColors.muted(context),
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => CustomRuleSetsPage(store: s.customSets),
+                  ),
+                ),
               ),
             ),
             AppCard(

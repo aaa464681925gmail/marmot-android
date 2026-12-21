@@ -44,6 +44,26 @@
             android:name="flutterEmbedding"
             android:value="2" />
 
+        <service
+            android:name=".VpnTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_vpn_tile"
+            android:label="Marmot"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+        <activity
+            android:name=".TileActionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.tile"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- The tunnel that feeds the Go core's proxy all of the phone's
              traffic. Started by the yamabiko_core plugin on connect; the system
              keeps it alive once the VPN is up. -->

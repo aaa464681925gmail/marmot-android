@@ -140,7 +140,7 @@ class YamabikoVpnService : VpnService() {
         // What the core says the adapter is to be given.
         val pfd = try {
             val b = Builder()
-                .setSession("Yamabiko")
+                .setSession("Marmot")
                 .setMtu(settings.optInt("mtu", 1380))
                 .addAddress(settings.getString("address"), settings.getInt("prefix"))
                 .addRoute("0.0.0.0", 0)
@@ -193,6 +193,7 @@ class YamabikoVpnService : VpnService() {
         val input = FileInputStream(pfd.fileDescriptor)
         out = FileOutputStream(pfd.fileDescriptor)
         System.setProperty(PROP_VPN_OURS, "1")
+        isUp = true
         running = true
         starting = false
         Log.i(TAG, "tunnel up: $settingsJson")
@@ -445,6 +446,7 @@ class YamabikoVpnService : VpnService() {
     private fun tearDown() {
         running = false
         starting = false
+        isUp = false
         System.setProperty(PROP_VPN_OURS, "0")
         out = null
         reader?.interrupt()
@@ -473,7 +475,7 @@ class YamabikoVpnService : VpnService() {
                     nm.createNotificationChannel(
                         NotificationChannel(
                             CHANNEL,
-                            "Yamabiko",
+                            "Marmot",
                             NotificationManager.IMPORTANCE_LOW,
                         ),
                     )
@@ -501,7 +503,7 @@ class YamabikoVpnService : VpnService() {
             )
             val n = builder
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("Yamabiko")
+                .setContentTitle("Marmot")
                 .setContentText("隧道运行中")
                 .setContentIntent(open)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "断开", stop)
@@ -520,15 +522,18 @@ class YamabikoVpnService : VpnService() {
         private const val TAG = "YamabikoVpn"
         private const val CHANNEL = "yamabiko_vpn"
         private const val NOTIF_ID = 31980
-        private const val EXTRA_CONFIG = "config"
-        private const val EXTRA_STOP = "stop"
-        private const val ACTION_STOP = "dev.yamabiko.yamabiko_trial.action.STOP"
-        private const val EXTRA_PERAPP_MODE = "perAppMode"
-        private const val EXTRA_PERAPP = "perApp"
+        const val EXTRA_CONFIG = "config"
+        const val EXTRA_STOP = "stop"
+        const val ACTION_STOP = "dev.yamabiko.yamabiko_trial.action.STOP"
+        const val EXTRA_PERAPP_MODE = "perAppMode"
+        const val EXTRA_PERAPP = "perApp"
         private const val V6_ADDR = "fd79:616d:6162::2"
 
         /** Set by the service (same process) once establish() returned. */
         const val PROP_VPN_OURS = "yamabiko.vpn.ours"
+
+        /** True while this process has an established tunnel (Quick Settings tile). */
+        @Volatile var isUp = false
 
         /** "1" while the tunnel was lowered by the stop action (notification). */
         const val PROP_USER_STOP = "yamabiko.vpn.userstop"
