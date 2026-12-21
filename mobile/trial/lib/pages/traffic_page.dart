@@ -163,32 +163,34 @@ class _DistributionCard extends StatelessWidget {
               SizedBox(
                 width: 124,
                 height: 124,
-                child: CustomPaint(
-                  painter: _DonutPainter(
-                    proxy: t.proxyTotal,
-                    direct: t.directTotal,
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          t.total == 0
-                              ? '0%'
-                              : '${(t.proxyTotal * 100 / t.total).round()}%',
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _DonutPainter(
+                      proxy: t.proxyTotal,
+                      direct: t.directTotal,
+                    ),
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            t.total == 0
+                                ? '0%'
+                                : '${(t.proxyTotal * 100 / t.total).round()}%',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        Text(
-                          '代理',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: YamabikoColors.muted(context),
+                          Text(
+                            '代理',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: YamabikoColors.muted(context),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -607,7 +609,9 @@ class TrafficSavingsPage extends StatelessWidget {
                     SizedBox(
                       height: 120,
                       width: double.infinity,
-                      child: CustomPaint(painter: _DayBarsPainter(days)),
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _DayBarsPainter(days)),
+                      ),
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -658,7 +662,9 @@ class TrafficHoursPage extends StatelessWidget {
                     SizedBox(
                       height: 118,
                       width: double.infinity,
-                      child: CustomPaint(painter: _HourBarsPainter(hours)),
+                      child: RepaintBoundary(
+                        child: CustomPaint(painter: _HourBarsPainter(hours)),
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Row(

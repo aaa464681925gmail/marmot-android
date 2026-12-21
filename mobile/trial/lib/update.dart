@@ -27,7 +27,7 @@ const kUpdateManifestUrl =
 
 /// The project's newest GitHub release, same packages, asked first.
 const kUpdateReleaseUrl =
-    'https://api.github.com/repos/jidori0527/yamabiko-android/releases/latest';
+    'https://api.github.com/repos/jidori0527/marmot-android/releases/latest';
 
 class UpdateAsset {
   final String url;

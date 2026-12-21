@@ -1,4 +1,8 @@
-# Yamabiko Android
+# Marmot Android
+
+<p align="center">
+  <img src="docs/icon.png" width="128" alt="Marmot icon">
+</p>
 
 基于 [yamabiko](https://github.com/AFK-in-RL/yamabiko) 的安卓客户端。Flutter 界面 + Kotlin `VpnService`：TUN 的每个包直接送进 gomobile 绑定的 Go 核心（`mobile.StartTunnel` / `PacketFlow`），不经过 tun2socks，也没有本地 SOCKS 中转。
 
@@ -26,7 +30,7 @@
 
 ## 下载安装
 
-- GitHub Releases：<https://github.com/jidori0527/yamabiko-android/releases>
+- GitHub Releases：<https://github.com/jidori0527/marmot-android/releases>
 - 直链（把 `<版本>` 换成例如 `2.9.0`）：
   - `https://dl.1122275.xyz/yamabiko-android-arm64-v8a-<版本>.apk` —— 绝大多数手机
   - `https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-<版本>.apk` —— 老 32 位机
