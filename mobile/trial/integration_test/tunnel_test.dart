@@ -19,6 +19,7 @@
 // another process then; the test waits for the tunnel's byte counters to move.
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,13 +91,13 @@ void main() {
       expect(await YamabikoCore.version(), isNotEmpty);
       await pumpUntil(
         tester,
-        () => find.text('点此启动').evaluate().isNotEmpty,
+        () => find.byIcon(Icons.play_arrow_rounded).evaluate().isNotEmpty,
         why: 'the run page did not offer to connect',
         limit: const Duration(seconds: 30),
       );
       expect(AppState.instance.conn, ConnState.stopped);
 
-      await tester.tap(find.text('点此启动'));
+      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
       await tester.pump();
       await pumpUntil(
         tester,
@@ -105,7 +106,7 @@ void main() {
         limit: const Duration(seconds: 90),
       );
       expect(await YamabikoCore.tunnelRunning(), isTrue);
-      expect(find.text('点此断开'), findsOneWidget);
+      expect(find.byIcon(Icons.stop_rounded), findsOneWidget);
       // The run page's byte counter before the page is fetched from outside.
       final before = AppState.instance.stats?.bytesDown ?? 0;
       // Tell the caller it may now fetch the page from another process.
@@ -148,7 +149,7 @@ void main() {
         limit: const Duration(seconds: 90),
       );
 
-      await tester.tap(find.text('点此断开'));
+      await tester.tap(find.byIcon(Icons.stop_rounded));
       await tester.pump();
       await pumpUntil(
         tester,
