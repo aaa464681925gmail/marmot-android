@@ -173,6 +173,13 @@ void main() {
         why: 'the tunnel did not stop',
         limit: const Duration(seconds: 30),
       );
+      final downBy = DateTime.now().add(const Duration(seconds: 30));
+      while (await YamabikoCore.tunnelRunning()) {
+        if (DateTime.now().isAfter(downBy)) {
+          fail('the native tunnel was still up after stop');
+        }
+        await tester.pump(const Duration(milliseconds: 200));
+      }
       expect(await YamabikoCore.tunnelRunning(), isFalse);
       // ignore: avoid_print
       print('TUNNEL_DOWN');
