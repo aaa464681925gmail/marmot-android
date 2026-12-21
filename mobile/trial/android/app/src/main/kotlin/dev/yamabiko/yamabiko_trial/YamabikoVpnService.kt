@@ -335,7 +335,7 @@ class YamabikoVpnService : VpnService() {
     /** Reads the adapter for as long as the tunnel runs: each packet goes to the core. */
     private fun readLoop(input: FileInputStream, ch: FileChannel) {
         val buf = ByteBuffer.allocateDirect(65535)
-        val batch = ByteArrayOutputStream(64 * 1500)
+        val batch = ByteArrayOutputStream(128 * 1500)
         val pfd = tun ?: return
         val pollFd = StructPollfd().apply {
             fd = pfd.fileDescriptor
@@ -376,7 +376,7 @@ class YamabikoVpnService : VpnService() {
             // What the adapter has waiting beyond the packet just read goes in the same batch:
             // one call through the binding for each packet is what costs.
             var count = 1
-            while (count < 64) {
+            while (count < 128) {
                 val waiting = try {
                     input.available()
                 } catch (_: Throwable) {
