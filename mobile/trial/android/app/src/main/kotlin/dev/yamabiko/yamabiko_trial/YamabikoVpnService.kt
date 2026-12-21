@@ -207,8 +207,8 @@ class YamabikoVpnService : VpnService() {
         Thread({
             while (running && !stopping) {
                 try {
-                    // 1.5 s on screen; 15 s with the screen off (battery).
-                    Thread.sleep(if (interactive()) 1500 else 15000)
+                    // 1.5 s on screen; 30 s with the screen off (battery).
+                    Thread.sleep(if (interactive()) 1500 else 30000)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -252,7 +252,7 @@ class YamabikoVpnService : VpnService() {
                 // Every 2.5 s is enough to name the flows: asking every second
                 // kept the process awake the whole time the tunnel was up.
                 // 30 s while the screen is off; naming keeps running.
-                Thread.sleep(if (interactive()) 2500 else 30000)
+                Thread.sleep(if (interactive()) 2500 else 60000)
             } catch (_: InterruptedException) {
                 break
             }
