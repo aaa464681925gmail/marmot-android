@@ -679,6 +679,8 @@ rules = ["list,https://example.com:%s/ads.txt,block", "list,near.txt,direct"]
 [names]
 auto = false
 `, srvConn.LocalAddr(), password, port), TunnelOptions{StateDir: state})
+	// Stop and wait before the temp dir goes: the ledger is written at the end.
+	defer r.stop()
 	way := func(name string) string {
 		_, body := r.tunnel.Control("GET", "/names/try?name="+name, nil)
 		var v struct{ Verdict string }

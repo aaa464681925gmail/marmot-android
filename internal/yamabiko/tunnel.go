@@ -457,21 +457,31 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	}
 	log.Printf("yamabiko: the system's adapter: %s/%d mtu %d, %d networks to keep outside (route.split = %q), resolvers %v",
 		settings.Address, settings.Prefix, settings.MTU, len(settings.Outside), split, settings.DNS)
-	// The ledger is written every 30 seconds, and once at the end, so a
-	// restart on the same day picks the day up where it was.
 	if trafficPath != "" {
+		// Stop the writer before the final save: a tick can be in the middle
+		// of one when the tunnel returns, and Save's tmp file has one name.
+		stopSave, saveDone := make(chan struct{}), make(chan struct{})
 		go func() {
+			defer close(saveDone)
 			t := time.NewTicker(30 * time.Second)
 			defer t.Stop()
 			for {
 				select {
 				case <-ctx.Done():
-					_ = meter.Save(trafficPath)
+					return
+				case <-stopSave:
 					return
 				case <-t.C:
 					_ = meter.Save(trafficPath)
 				}
 			}
+		}()
+		// Written once at the end (after the writer has stopped), so a
+		// restart on the same day picks the day up where it was.
+		defer func() {
+			close(stopSave)
+			<-saveDone
+			_ = meter.Save(trafficPath)
 		}()
 	}
 	if ready != nil {

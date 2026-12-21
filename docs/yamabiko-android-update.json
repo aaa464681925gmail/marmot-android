@@ -1,22 +1,22 @@
 {
-  "version": "2.9.15",
-  "notes": "2.9.15: 上游 300.07（tsubasa 核心 300.07，流层修复：报告按计数满条时也确认 STREAM 字节与流结束，关闭的流不再被连接一直保留；FEC 修复分配更省、arm64 NEON 更快；线上字节不变）+ 本分支分流/流量账本/自动传输",
-  "publishedAt": "2026-12-21T00:58:16Z",
+  "version": "2.9.16",
+  "notes": "2.9.16: 上游 300.07（tsubasa 核心 300.07，流层修复：报告按计数满条时也确认 STREAM 字节与流结束，关闭的流不再被连接一直保留；FEC 修复分配更省、arm64 NEON 更快；线上字节不变）+ 本分支分流/流量账本/自动传输；退出时同步落盘流量账本（不再与周期写并发）",
+  "publishedAt": "2026-12-21T01:18:39Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.15.apk",
-      "size": 32818607,
-      "sha256": "6e846413eff246f5ce2289ce3c83c99c7595d987c640a91238b5cf12d7a483cd"
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.16.apk",
+      "size": 32819919,
+      "sha256": "f607323d3c505a3513f87f82bc069372c8a992cd51e2a0c3fc134e53713d8491"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.15.apk",
-      "size": 30258257,
-      "sha256": "bec6a16587b535b77ebcef96875aa13cd9052d0e005f5ef2e4b29fceb1f1e826"
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.16.apk",
+      "size": 30259233,
+      "sha256": "0fa73359db3e12faaed00962fbdc94b600016c4890f90c89a0315d0c05a73d5d"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.15.apk",
-      "size": 35114692,
-      "sha256": "c19d88a6ac443fdfe00f4519298b0d41e69dd30e80411236dfda9ce877b5daef"
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.16.apk",
+      "size": 35116160,
+      "sha256": "3413f45a088df6e6f3cac8a059596f8d58a047c5b02231479d38a4200f21e71a"
     }
   }
 }
