@@ -82,6 +82,9 @@ void main() {
       );
       await sp.setInt('active', 0);
       await sp.setString('split', 'global');
+      // No external ip-api lookup in the emulator test: startup must not
+      // depend on the runner's internet, the tunnel is the thing under test.
+      await sp.setBool('ipLookup', false);
 
       AppState.instance.themeMode = 'light';
       AppState.instance.palette = 'yamabiko';
