@@ -129,7 +129,15 @@ void main() {
       // configuration: the control shows the new mode and the tunnel, torn
       // down and raised again, comes back as connected.
       final was = AppState.instance.connectedAt;
-      await tester.tap(find.text('规则模式'));
+      // 出站模式 card sits below the fold: bring it in before tapping.
+      final ruleLabel = find.text('规则模式');
+      await tester.scrollUntilVisible(
+        ruleLabel,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      await tester.tap(ruleLabel);
       await tester.pump();
       expect(
         tester
@@ -149,7 +157,15 @@ void main() {
         limit: const Duration(seconds: 90),
       );
 
-      await tester.tap(find.byIcon(Icons.stop_rounded));
+      // Back to the top for the round switch.
+      final stopButton = find.byIcon(Icons.stop_rounded);
+      await tester.scrollUntilVisible(
+        stopButton,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      await tester.tap(stopButton);
       await tester.pump();
       await pumpUntil(
         tester,
