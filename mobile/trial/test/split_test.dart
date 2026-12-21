@@ -181,6 +181,23 @@ void main() {
       expect(t, isNot(contains('[lanes]')));
     });
 
+    test('battery saver forces one path, no FEC, no hop and no lookups', () {
+      const hopNode = NodeConfig(
+        name: 'HK',
+        server: '198.51.100.10:15300',
+        password: 'p',
+        paths: 4,
+        fec: true,
+        hop: '15000-15999',
+      );
+      final t = buildConfig(hopNode, split: SplitMode.rule, batterySaver: true);
+      expect(t, contains('paths = 1'));
+      expect(t, contains('[fec]\nenabled = false'));
+      expect(t, contains('lookup = false'));
+      expect(t, contains('exits = ["HK=198.51.100.10:15300"]'));
+      expect(t, isNot(contains('HK~')));
+    });
+
     test('lanes switch the config to nodes and add the table', () {
       const jp = NodeConfig(
         name: 'JP',

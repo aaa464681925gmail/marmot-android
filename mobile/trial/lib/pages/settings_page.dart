@@ -101,6 +101,31 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                     ),
+                    const _SectionLabel('省电'),
+                    AppCard(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: SwitchListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                          ),
+                          value: s.batterySaver,
+                          onChanged: s.setBatterySaver,
+                          title: const Text(
+                            '省电模式',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: const Text(
+                            '单路径 · 关 FEC · 不跳端口 · 停用 ip-api 归属查询；连接中切换会自动重连',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ),
+                    ),
                     const _SectionLabel('流量'),
                     AppCard(
                       padding: const EdgeInsets.symmetric(vertical: 2),

@@ -53,6 +53,7 @@ class AppState extends ChangeNotifier {
   String themeMode = 'auto'; // auto | light | dark
   String palette = 'nozomi';
   bool ipLookup = true; // name the network behind addresses without a DNS name
+  bool batterySaver = true; // single path, no FEC, no hop, no lookup
 
   // ---- 节点测速 (latency, ms, per node server) ----
   // Missing = not probed yet; null = the probe got no answer.
@@ -276,6 +277,7 @@ class AppState extends ChangeNotifier {
       await sp.setBool('paletteNozomi', true);
     }
     ipLookup = sp.getBool('ipLookup') ?? true;
+    batterySaver = sp.getBool('batterySaver') ?? true;
     perAppMode = sp.getString('perAppMode') ?? 'off';
     perApp = sp.getStringList('perApp') ?? [];
     try {
@@ -343,6 +345,7 @@ class AppState extends ChangeNotifier {
     await sp.setString('theme', themeMode);
     await sp.setString('palette', palette);
     await sp.setBool('ipLookup', ipLookup);
+    await sp.setBool('batterySaver', batterySaver);
     await sp.setString('perAppMode', perAppMode);
     await sp.setStringList('perApp', perApp);
     await sp.setString(
@@ -374,6 +377,7 @@ class AppState extends ChangeNotifier {
           node,
           split: split,
           ipLookup: ipLookup,
+          batterySaver: batterySaver,
           nameRules: nameRules,
           lanes: lanes,
           nodes: nodes,
@@ -641,6 +645,17 @@ class AppState extends ChangeNotifier {
     ipLookup = v;
     _persist();
     notifyListeners();
+  }
+
+  /// 省电模式: one path, no FEC, no port hop, no ip-api lookups. Those cost a
+  /// handshake every 30 s, keepalive trains on idle paths and a 25 ms FEC
+  /// tick — what drains the battery while the screen is off.
+  void setBatterySaver(bool v) {
+    if (batterySaver == v) return;
+    batterySaver = v;
+    _persist();
+    notifyListeners();
+    if (conn == ConnState.connected) restart();
   }
 
   // ------------------------------------------------------------- 分流: names
@@ -994,6 +1009,7 @@ class AppState extends ChangeNotifier {
   /// SwitchTo is make-before-break: the TUN and routes never drop).
   void _startHop(NodeConfig node) {
     _stopHop();
+    if (batterySaver) return;
     // With lanes the config lists the nodes themselves (the exits' spread is
     // not there to switch between), so there is nothing to hop over.
     if (lanes.isNotEmpty) return;

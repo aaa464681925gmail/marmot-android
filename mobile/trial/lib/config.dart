@@ -76,12 +76,15 @@ String buildConfig(
   required SplitMode split,
   int? exitPort,
   bool ipLookup = true,
+  bool batterySaver = false,
   List<NameRule> nameRules = const [],
   Map<String, String> lanes = const {},
   List<NodeConfig> nodes = const [],
 }) {
   final useLanes = lanes.isNotEmpty && nodes.isNotEmpty;
-  final exits = exitPort != null
+  final exits = batterySaver
+      ? <(String, String)>[(node.name, node.server)]
+      : exitPort != null
       ? <(String, String)>[(node.name, node.serverAt(exitPort))]
       : exitList(node);
   // auto: UDP first, the TCP/TLS stream when UDP does not answer, and back
@@ -103,7 +106,7 @@ String buildConfig(
   b
     ..writeln('transport = "$transport"')
     ..writeln('tun-addr = "${_tunAddr(node.tunAddr)}"')
-    ..writeln('paths = ${node.paths}')
+    ..writeln('paths = ${batterySaver ? 1 : node.paths}')
     ..writeln('keepalive = "15s"')
     ..writeln('reorder = true');
   if (node.mtu > 0) b.writeln('mtu = ${node.mtu}');
@@ -126,7 +129,7 @@ String buildConfig(
   // where they cost little (a hundredth of a stream, not a sixteenth).
   b
     ..writeln('[fec]')
-    ..writeln('enabled = ${node.fec}')
+    ..writeln('enabled = ${batterySaver ? false : node.fec}')
     ..writeln('gen = 16')
     ..writeln('min = 0')
     ..writeln('target = 0.001')
@@ -168,7 +171,7 @@ String buildConfig(
   // addresses it has no name for and the app shows that under them.
   b
     ..writeln('[traffic]')
-    ..writeln('lookup = $ipLookup');
+    ..writeln('lookup = ${batterySaver ? false : ipLookup}');
 
   // Lanes: each set to a node by name; a name rule that ends in a lane's name
   // sends what it rules through the tunnel by that node.
