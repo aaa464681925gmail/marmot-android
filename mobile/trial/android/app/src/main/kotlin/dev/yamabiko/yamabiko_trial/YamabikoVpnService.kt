@@ -249,15 +249,14 @@ class YamabikoVpnService : VpnService() {
         val names = HashMap<Int, String>()
         while (running && !stopping) {
             try {
-                // Every 2.5 s is enough to name the flows on screen. With the
-                // screen off nothing names them: the core keeps the pending
-                // list, and the next foreground round asks for it once.
+                // Every 2.5 s is enough to name the flows: asking every second
+                // kept the process awake the whole time the tunnel was up.
+                // 30 s while the screen is off; naming keeps running.
                 Thread.sleep(if (interactive()) 2500 else 30000)
             } catch (_: InterruptedException) {
                 break
             }
             if (!running || stopping) break
-            if (!interactive()) continue
             val answer = try {
                 JSONObject(mobile.Mobile.tunnelControl("GET", "/traffic/owners", ""))
             } catch (_: Throwable) {

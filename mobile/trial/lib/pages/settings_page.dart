@@ -120,7 +120,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             ),
                           ),
                           subtitle: const Text(
-                            '单路径 · 关 FEC · 不跳端口 · 停用 ip-api 归属查询；连接中切换会自动重连',
+                            '可选：单路径 · 关 FEC · 不跳端口 · 停用 ip-api（会降速）；默认关，后台也保持满速',
                             style: TextStyle(fontSize: 12),
                           ),
                         ),

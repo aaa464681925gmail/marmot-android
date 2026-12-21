@@ -1,22 +1,22 @@
 {
-  "version": "2.9.19",
-  "notes": "2.9.19: 后台更省电 —— 退到后台暂停端口跳跃、停流量归属查询线程、服务巡检 15s/进程归属线程 30s；2.9.18 省电模式（单路径/关 FEC/不跳端口/不查归属）默认开。核心 AAR 未重编",
-  "publishedAt": "2026-12-21T02:52:27Z",
+  "version": "2.9.20",
+  "notes": "2.9.20: 恢复默认满速（省电模式改为可选、默认关）；后台保持端口跳跃与主要功能，只停界面轮询；归属查询后台 30s 继续；2.9.19 的后台降频已回退",
+  "publishedAt": "2026-12-21T03:51:01Z",
   "apks": {
     "arm64-v8a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.19.apk",
+      "url": "https://dl.1122275.xyz/yamabiko-android-arm64-v8a-2.9.20.apk",
       "size": 32818607,
-      "sha256": "e542fc913c3a4d38e12d5bc474868ae64ccbff49238f42ab134598a78ef2e861"
+      "sha256": "1dafe9948d38891e4335db7e382430a9b6a04661b9967b67fe99e53b6834a98b"
     },
     "armeabi-v7a": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.19.apk",
+      "url": "https://dl.1122275.xyz/yamabiko-android-armeabi-v7a-2.9.20.apk",
       "size": 30258257,
-      "sha256": "ddd23deb763321d2fd606950d51efdea6ac53bc9b185436ef835a93911a178b3"
+      "sha256": "11fbb101df81bb127b2cd5702539bd3fa08e3c2f5aff9d1077bfaa7cb1941a8a"
     },
     "x86_64": {
-      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.19.apk",
+      "url": "https://dl.1122275.xyz/yamabiko-android-x86_64-2.9.20.apk",
       "size": 35114692,
-      "sha256": "0977a6bb60dacdc32d81dbc925d52e39025440c8b83ca20f7c6181452c4dd1b3"
+      "sha256": "2f22bd3c482f928ef4e618850862095f1b09fb3b6f34595e5b44f720d4fadc08"
     }
   }
 }

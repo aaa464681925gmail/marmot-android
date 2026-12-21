@@ -53,7 +53,10 @@ class AppState extends ChangeNotifier {
   String themeMode = 'auto'; // auto | light | dark
   String palette = 'nozomi';
   bool ipLookup = true; // name the network behind addresses without a DNS name
-  bool batterySaver = true; // single path, no FEC, no hop, no lookup
+  /// 省电模式是可选开关（默认关）：打开后会强制单路径/关 FEC/不跳端口并停
+  /// 归属查询，会降速，所以正常默认保持满血。后台只停界面轮询，不停端口跳跃
+  /// 这类主要功能，也不改数据面参数。
+  bool batterySaver = false;
 
   // ---- 节点测速 (latency, ms, per node server) ----
   // Missing = not probed yet; null = the probe got no answer.
@@ -277,7 +280,7 @@ class AppState extends ChangeNotifier {
       await sp.setBool('paletteNozomi', true);
     }
     ipLookup = sp.getBool('ipLookup') ?? true;
-    batterySaver = sp.getBool('batterySaver') ?? true;
+    batterySaver = sp.getBool('batterySaver') ?? false;
     perAppMode = sp.getString('perAppMode') ?? 'off';
     perApp = sp.getStringList('perApp') ?? [];
     try {
@@ -1028,7 +1031,6 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _hop() async {
-    if (!_foreground) return;
     if (_hopNames.length < 2) return;
     _hopIndex = (_hopIndex + 1) % _hopNames.length;
     final name = _hopNames[_hopIndex];
@@ -1065,21 +1067,14 @@ class AppState extends ChangeNotifier {
   bool _foreground = true;
 
   /// Told by the app's lifecycle when it leaves or returns to the screen.
-  /// Polling and 端口跳跃 stop entirely off screen: the tunnel's foreground
-  /// service keeps the process alive, but a timer waking it every 15 s all
-  /// night and a fresh handshake every 30 s were battery for nothing. Coming
-  /// back polls at once and resumes hopping.
+  /// Only the Flutter-side polling stops off screen; the tunnel, port hopping
+  /// and every data-plane path keep running at full speed in the background.
   void setForeground(bool v) {
     if (_foreground == v) return;
     _foreground = v;
     if (v) {
-      if (conn == ConnState.connected) {
-        _startPolling();
-        final n = activeNode;
-        if (n != null) _startHop(n);
-      }
+      if (conn == ConnState.connected) _startPolling();
     } else {
-      _stopHop();
       _stopPolling();
     }
   }
