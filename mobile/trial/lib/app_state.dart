@@ -1083,7 +1083,7 @@ class AppState extends ChangeNotifier {
     _stopPolling();
     _polling = true;
     _pollTimer = Timer.periodic(
-      _foreground ? const Duration(seconds: 2) : const Duration(seconds: 15),
+      _foreground ? const Duration(seconds: 1) : const Duration(seconds: 15),
       (_) => _poll(),
     );
     _poll(); // first sample immediately

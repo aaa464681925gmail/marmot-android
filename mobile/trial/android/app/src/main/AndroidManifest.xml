@@ -13,7 +13,7 @@
     <!-- Self-update: a downloaded APK is handed to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
-        android:label="Yamabiko"
+        android:label="Marmot"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

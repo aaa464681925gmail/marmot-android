@@ -788,7 +788,7 @@ class _SpeedMini extends StatelessWidget {
           SizedBox(
             height: 26,
             width: double.infinity,
-            child: CustomPaint(painter: _SparkPainter(points, color)),
+            child: RepaintBoundary(child: CustomPaint(painter: _SparkPainter(points, color))),
           ),
         ],
       ),
