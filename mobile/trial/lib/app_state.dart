@@ -347,6 +347,22 @@ class AppState extends ChangeNotifier {
     // A newer build, looked up quietly in the background (the state keeps the
     // last answer for a while: see checkUpdate).
     unawaited(checkUpdate());
+    unawaited(_adoptRunningVpn());
+  }
+
+  /// The Quick Settings tile can start the VPN while Flutter is not running.
+  /// When the UI opens, adopt that tunnel instead of showing "stopped".
+  Future<void> _adoptRunningVpn() async {
+    if (conn == ConnState.connected) return;
+    try {
+      if (!await YamabikoCore.vpnActive()) return;
+      if (conn == ConnState.starting) return;
+      _vpnExpected = true;
+      conn = ConnState.connected;
+      connectedAt = DateTime.now();
+      _startPolling();
+      notifyListeners();
+    } catch (_) {}
   }
 
   Future<void> _persist([SharedPreferences? sp]) async {
@@ -1101,7 +1117,11 @@ class AppState extends ChangeNotifier {
     if (_foreground == v) return;
     _foreground = v;
     if (v) {
-      if (conn == ConnState.connected) _startPolling();
+      if (conn == ConnState.connected) {
+        _startPolling();
+      } else {
+        unawaited(_adoptRunningVpn());
+      }
     } else {
       _stopPolling();
     }
