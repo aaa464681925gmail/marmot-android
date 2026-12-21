@@ -1028,6 +1028,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _hop() async {
+    if (!_foreground) return;
     if (_hopNames.length < 2) return;
     _hopIndex = (_hopIndex + 1) % _hopNames.length;
     final name = _hopNames[_hopIndex];
@@ -1064,15 +1065,21 @@ class AppState extends ChangeNotifier {
   bool _foreground = true;
 
   /// Told by the app's lifecycle when it leaves or returns to the screen.
-  /// Polling stops entirely off screen: the tunnel's foreground service
-  /// keeps the process alive, but a timer waking it every 15 s all night
-  /// was battery for nothing. Coming back polls at once.
+  /// Polling and 端口跳跃 stop entirely off screen: the tunnel's foreground
+  /// service keeps the process alive, but a timer waking it every 15 s all
+  /// night and a fresh handshake every 30 s were battery for nothing. Coming
+  /// back polls at once and resumes hopping.
   void setForeground(bool v) {
     if (_foreground == v) return;
     _foreground = v;
     if (v) {
-      if (conn == ConnState.connected) _startPolling();
+      if (conn == ConnState.connected) {
+        _startPolling();
+        final n = activeNode;
+        if (n != null) _startHop(n);
+      }
     } else {
+      _stopHop();
       _stopPolling();
     }
   }
