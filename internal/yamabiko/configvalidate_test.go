@@ -4,11 +4,13 @@ package yamabiko
 
 import (
 	"net/http"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/AFK-in-RL/tsubasa/conf"
+	"github.com/AFK-in-RL/yamabiko/internal/approute"
 )
 
 func TestValidateYamabikoDoc(t *testing.T) {
@@ -33,14 +35,20 @@ tun-addr = "10.9.0.2/24"
 	if err := validateYamabikoDoc(mustDoc(t, base+`max-rate = "30"`+"\n")); err == nil {
 		t.Fatal("a max-rate without its unit validated")
 	}
+	if err := validateYamabikoDoc(mustDoc(t, base+`conn-window = "64M"`+"\n")); err != nil {
+		t.Fatalf("conn-window should validate: %v", err)
+	}
+	for _, bad := range []string{"64", "128K", "1.5M", "-1M"} {
+		if err := validateYamabikoDoc(mustDoc(t, base+`conn-window = "`+bad+`"`+"\n")); err == nil {
+			t.Fatalf("a conn-window of %q validated", bad)
+		}
+	}
 	for name, extra := range map[string]string{
 		"name and address rules together": "[route]\nrules = [\"cidr,8.8.8.0/24,direct\", \"suffix,example.com,direct\", \"domain,ads.example,block\", \"keyword,cdn,proxy\", \"list,cn.txt,direct\"]\n",
 		"names written out":               "[names]\nenabled = true\nauto = true\ndomestic = [\"223.5.5.5\"]\nprobe = [\"8.8.8.8\"]\nsubnet = \"101.80.0.0/16\"\n",
 		"names off, nobody to ask":        "[names]\nenabled = false\ndomestic = []\nprobe = []\n",
 		"no probes, nobody to probe":      "[names]\nauto = false\nprobe = []\n",
 		"a subnet given with host bits":   "[names]\nsubnet = \"101.80.7.9/24\"\n",
-		"traffic lookup on":               "[traffic]\nlookup = true\n",
-		"traffic lookup off":              "[traffic]\nlookup = false\n",
 	} {
 		if err := validateYamabikoDoc(mustDoc(t, base+extra)); err != nil {
 			t.Fatalf("%s should validate: %v", name, err)
@@ -51,7 +59,6 @@ tun-addr = "10.9.0.2/24"
 		cfg  string
 	}{
 		{"bad transport", base + `transport = "bogus"` + "\n"},
-		{"bad traffic lookup", base + "\n[traffic]\nlookup = sometimes\n"},
 		{"bad window", base + `window = "560-340"` + "\n"},
 		{"bad route rule", base + `
 [route]
@@ -132,7 +139,6 @@ socks-listen = "127.0.0.1:1080"
 		{"unknown key", base + `fec-enabld = true` + "\n"},
 		{"unspecified tun", strings.Replace(base, `10.9.0.2/24`, `0.0.0.0/0`, 1)},
 		{"array for scalar", base + `transport = ["udp"]` + "\n"},
-		{"competitive cc without cc", base + "[cc]\ncompete = true\n"},
 		{"fec target not a number", base + "[fec]\ntarget = lots\n"},
 		{"fec target out of range", base + "[fec]\ntarget = 1.5\n"},
 		{"negative fec target", base + "[fec]\ntarget = -0.001\n"},
@@ -176,7 +182,33 @@ func TestExampleConfigsValidate(t *testing.T) {
 			if err := validateYamabikoDoc(d); err != nil {
 				t.Fatalf("semantic validation: %v", err)
 			}
+			if path == "../../yamabiko.example.toml" { // copied on every system, some of which have no routing by application
+				addrRules, _ := splitRules(d.Strs("route.rules"))
+				if p, err := appPolicy(d, addrRules); err != nil || !p.Empty() {
+					t.Fatalf("it asks for routing by application (%v)", err)
+				}
+			}
 		})
+	}
+}
+
+// [apps] turned off is off, also beside an address rule, which needs no [apps].
+func TestAppsTurnedOffHaveNoSay(t *testing.T) {
+	for on, want := range map[string]approute.Bucket{"true": approute.Direct, "false": approute.Proxy} {
+		d, err := conf.Parse([]byte("[apps]\nenabled = " + on + "\ndirect = [\"game.exe\"]\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := appPolicy(d, []string{"cidr,203.0.113.0/24,direct"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := p.Lookup("game.exe"); got != want {
+			t.Errorf("enabled = %s: game.exe goes %v, want %v", on, got, want)
+		}
+		if got, ok := p.MatchIP(netip.MustParseAddr("203.0.113.9")); !ok || got != approute.Direct {
+			t.Errorf("enabled = %s: the address rule sends its network %v", on, got)
+		}
 	}
 }
 
@@ -192,7 +224,7 @@ tun-addr = "10.9.0.2/24"
 		t.Fatal(err)
 	}
 	addr := freeTCPAddr(t)
-	stop, err := runControl(addr, &fakeControlTransport{}, []string{"a", "b"}, cfgPath, nil, nil, nil, nil)
+	stop, _, err := runControl(addr, &fakeControlTransport{}, []string{"a", "b"}, cfgPath, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +259,7 @@ func TestControlFieldsDoesNotOverwriteUnreadableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := freeTCPAddr(t)
-	stop, err := runControl(addr, &fakeControlTransport{}, []string{"a"}, cfgPath, nil, nil, nil, nil)
+	stop, _, err := runControl(addr, &fakeControlTransport{}, []string{"a"}, cfgPath, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +288,7 @@ func TestControlFieldsRejectsUnknownJSONField(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := freeTCPAddr(t)
-	stop, err := runControl(addr, &fakeControlTransport{}, []string{"a"}, cfgPath, nil, nil, nil, nil)
+	stop, _, err := runControl(addr, &fakeControlTransport{}, []string{"a"}, cfgPath, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,102 +312,6 @@ func TestControlFieldsRejectsUnknownJSONField(t *testing.T) {
 
 func postText(url, body string) (*http.Response, error) {
 	return http.Post(url, "text/plain", strings.NewReader(body))
-}
-
-// TestAndroidTunnelConfigValidates checks the configuration the Android app
-// writes (lib/config.dart buildConfig) passes validation, [traffic] lookup
-// included.
-func TestAndroidTunnelConfigValidates(t *testing.T) {
-	t.Setenv("TSUBASA_PASSWORD", "")
-	cfg := `
-password = "pw"
-verbose = true
-exits = ["NL-Example=203.0.113.45:15300"]
-transport = "udp"
-tun-addr = "10.9.0.2/24"
-paths = 4
-keepalive = "15s"
-reorder = true
-[fec]
-enabled = true
-gen = 16
-min = 1
-target = 0.001
-harq = true
-[obfs]
-enabled = true
-prefix = "none"
-[streams]
-tcp = true
-udp = false
-[route]
-china-direct = true
-split = "client"
-ipv6 = "block"
-[traffic]
-lookup = true
-`
-	if err := validateYamabikoDoc(mustDoc(t, cfg)); err != nil {
-		t.Fatalf("android tunnel config: %v", err)
-	}
-}
-
-// TestAndroidLanesConfigValidates checks the nodes-mode configuration the
-// Android app writes when lanes are set: nodes as tsubasa:// links (with its
-// obfs=quic spelling), active naming the node in use, a name rule that ends
-// in a lane, and [lanes].
-func TestAndroidLanesConfigValidates(t *testing.T) {
-	t.Setenv("TSUBASA_PASSWORD", "")
-	cfg := `
-password = "pw"
-verbose = true
-nodes = ["tsubasa://pw@203.0.113.45:15300?obfs=quic#NL", "tsubasa://q@203.0.113.7:15300?transport=tcp&obfs=tls&sni=a.example#JP"]
-active = "NL"
-transport = "udp"
-tun-addr = "10.9.0.2/24"
-paths = 4
-keepalive = "15s"
-reorder = true
-[fec]
-enabled = true
-gen = 16
-min = 1
-target = 0.001
-harq = true
-[obfs]
-enabled = true
-prefix = "none"
-[streams]
-tcp = true
-udp = false
-[route]
-china-direct = true
-split = "client"
-ipv6 = "block"
-rules = ["suffix,example.org,work"]
-[traffic]
-lookup = true
-[lanes]
-work = "JP"
-`
-	d := mustDoc(t, cfg)
-	if err := validateYamabikoDoc(d); err != nil {
-		t.Fatalf("android lanes config: %v", err)
-	}
-	pre, err := prepare(d, false)
-	if err != nil {
-		t.Fatalf("prepare: %v", err)
-	}
-	if !pre.haveNode || pre.activeNode.Name != "NL" {
-		t.Fatalf("active node = %+v (have=%v), want NL", pre.activeNode, pre.haveNode)
-	}
-	if !pre.activeNodeBuild.Cfg.Obfs || pre.activeNodeBuild.Cfg.ObfsPrefix != "none" {
-		t.Fatalf("active node obfs = %v/%q, want on with prefix none", pre.activeNodeBuild.Cfg.Obfs, pre.activeNodeBuild.Cfg.ObfsPrefix)
-	}
-	lanes, err := lanesFromDoc(d)
-	if err != nil || lanes["work"] != "JP" {
-		t.Fatalf("lanes = %v (%v)", lanes, err)
-	}
 }
 
 // The look in a config: it needs the name to ask for and the udp transport, it

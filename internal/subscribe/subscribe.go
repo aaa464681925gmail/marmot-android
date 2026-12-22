@@ -87,23 +87,15 @@ func ParseURI(s string) (Node, error) {
 	default:
 		return Node{}, fmt.Errorf("subscribe: bad transport %q", n.Transport)
 	}
-	// "quic" is the client's name for obfuscation whose prefix is a random
-	// piece of a QUIC-looking first datagram (the config's prefix none): the
-	// link carries it as obfs=quic so that "on, prefix none" has a spelling.
 	if n.Via != "" && n.Transport == "tcp" {
 		return Node{}, fmt.Errorf("subscribe: via is a chain of relays, which carries datagrams: not over transport=tcp")
 	}
 	switch n.ObfsPrefix {
-	case "", "none":
-		n.Obfs = false
-	case "tls":
-		n.Obfs = true
-	case "quic":
-		n.Obfs = true
-		n.ObfsPrefix = "none"
+	case "", "none", "tls":
 	default:
 		return Node{}, fmt.Errorf("subscribe: bad obfs %q", n.ObfsPrefix)
 	}
+	n.Obfs = n.ObfsPrefix != "" && n.ObfsPrefix != "none"
 	switch n.Look {
 	case "":
 	case "quic", "tls":
@@ -143,11 +135,8 @@ func (n Node) URI() string {
 	}
 	if n.Obfs {
 		p := n.ObfsPrefix
-		switch p {
-		case "":
+		if p == "" {
 			p = "tls"
-		case "none":
-			p = "quic" // ParseURI reads quic as obfuscation with the prefix none
 		}
 		q.Set("obfs", p)
 	}

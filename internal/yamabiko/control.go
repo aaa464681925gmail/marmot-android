@@ -33,7 +33,6 @@ import (
 	"github.com/AFK-in-RL/yamabiko/internal/procmatch"
 	"github.com/AFK-in-RL/yamabiko/internal/qr"
 	"github.com/AFK-in-RL/yamabiko/internal/subscribe"
-	"github.com/AFK-in-RL/yamabiko/internal/traffic"
 )
 
 // nodeStat is one node's probe result (GET /nodes).
@@ -127,13 +126,14 @@ func pathsJSON(paths []link.PathStat) []map[string]any {
 // fails fast. quit, when there is one, ends yamabiko as an interrupt would
 // (POST /quit): the panel has no other way to stop a core it started with
 // rights it does not have itself.
-func runControl(addr string, cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func()) (func(), error) {
-	ln, err := net.Listen("tcp", addr)
+func runControl(addr string, cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func()) (stop func(), where string, err error) {
+	ln, where, err := controlListen(addr, cfgPath)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	srv := &http.Server{
-		Handler:           newControl(cli, exits, cfgPath, engine, ns, desk, quit, nil, nil),
+		Handler:           newControl(cli, exits, cfgPath, engine, ns, desk, quit),
+		ConnContext:       markSocket,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      20 * time.Second, // subscription fetch is bounded to 15s
@@ -149,14 +149,15 @@ func runControl(addr string, cli relay.Transport, exits []string, cfgPath string
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-	}, nil
+		ln.Close() // and a socket's file with it, now: Serve may not have begun to close it
+	}, where, nil
 }
 
 // newControl is the control plane without its listener: what answers the
 // requests. A run with no address to listen on -- inside a phone's VPN
 // service, where another application could reach a local port -- asks it
 // directly (Tunnel.Control).
-func newControl(cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func(), meter *traffic.Meter, dial func(context.Context, string, string) (net.Conn, error)) http.Handler {
+func newControl(cli relay.Transport, exits []string, cfgPath string, engine *appengine.Engine, ns *netstack.Engine, desk *names.Desk, quit func()) http.Handler {
 	var configMu sync.Mutex // serializes config read-modify-write operations
 	status := func() map[string]any {
 		i := cli.ActiveServer()
@@ -169,9 +170,6 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 			"version": version.Version,
 			"exits":   exits,
 			"stats":   metrics.Snapshot(cli.Stats(), cli.Hops()),
-		}
-		if tn, ok := cli.(interface{ TransportName() string }); ok {
-			m["transport"] = tn.TransportName() // udp, or tcp while on the stream
 		}
 		if p, ok := cli.(interface{ Paths() []link.PathStat }); ok {
 			if paths := p.Paths(); len(paths) > 1 {
@@ -238,57 +236,6 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 		_ = enc.Encode(v)
 	}
 	mux := http.NewServeMux()
-	if meter != nil {
-		// /traffic: the day's ledger, with its entries the flow table keeps.
-		// ?days=N asks for the ledger over the last N days, today included
-		// (1 = today, the default).
-		mux.HandleFunc("/traffic", func(w http.ResponseWriter, r *http.Request) {
-			if !requireGET(w, r) {
-				return
-			}
-			days := 1
-			if q := r.URL.Query().Get("days"); q != "" {
-				if n, err := strconv.Atoi(q); err == nil && n > 0 {
-					days = n
-				}
-			}
-			writeJSON(w, meter.Range(days))
-		})
-		// /flows: the live connections the ledger counts, for the
-		// connections page: who owns each, where to, which way, how much.
-		mux.HandleFunc("/flows", func(w http.ResponseWriter, r *http.Request) {
-			if !requireGET(w, r) {
-				return
-			}
-			writeJSON(w, meter.Flows())
-		})
-		// /traffic/owners: GET lists the flows the ledger has no application
-		// for yet; POST takes the system's answer for them (a JSON array of
-		// {proto, local, remote, app}, app "" when it could not say).
-		mux.HandleFunc("/traffic/owners", func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodGet:
-				writeJSON(w, meter.Pending(64))
-			case http.MethodPost:
-				var in []struct {
-					Proto  string `json:"proto"`
-					Local  string `json:"local"`
-					Remote string `json:"remote"`
-					App    string `json:"app"`
-				}
-				if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
-					http.Error(w, "bad json: "+err.Error(), http.StatusBadRequest)
-					return
-				}
-				for _, f := range in {
-					meter.Resolve(f.Proto, f.Local, f.Remote, f.App)
-				}
-				w.WriteHeader(http.StatusNoContent)
-			default:
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			}
-		})
-	}
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if !requireGET(w, r) {
 			return
@@ -303,8 +250,6 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 		_, _ = io.WriteString(w, metrics.Prometheus(cli.Stats(), cli.Hops()))
 	})
-	// GET /speed: a download through the tunnel itself, for the speed test.
-	mux.HandleFunc("/speed", speedHandler(dial))
 	mux.HandleFunc("/switch", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -440,7 +385,7 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 			// The write and the reload under one lock: two saves at once leave
 			// the desk on the rules of the file that won.
 			configMu.Lock()
-			err = conf.WriteFileAtomic(cfgPath, b, 0o600)
+			err = writeFileAtomic(cfgPath, b, 0o600)
 			note := ""
 			if err == nil {
 				note = reloadNames(d)
@@ -510,7 +455,7 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 				http.Error(w, "composed config invalid: "+err.Error(), http.StatusBadRequest)
 				return
 			}
-			if err := conf.WriteFileAtomic(cfgPath, []byte(toml), 0o600); err != nil {
+			if err := writeFileAtomic(cfgPath, []byte(toml), 0o600); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -597,7 +542,7 @@ func newControl(cli relay.Transport, exits []string, cfgPath string, engine *app
 			http.Error(w, "composed config invalid: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := conf.WriteFileAtomic(cfgPath, []byte(toml), 0o600); err != nil {
+		if err := writeFileAtomic(cfgPath, []byte(toml), 0o600); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -880,7 +825,7 @@ func decodeJSONStrict(b []byte, dst any) error {
 // and Origin signals (a native GUI / curl sends neither and is unaffected).
 func localGuard(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !loopbackAddr(r.RemoteAddr) {
+		if r.Context().Value(viaSocket{}) == nil && !loopbackAddr(r.RemoteAddr) {
 			http.Error(w, "control plane is loopback-only", http.StatusForbidden)
 			return
 		}

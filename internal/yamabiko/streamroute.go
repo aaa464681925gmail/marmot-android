@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/AFK-in-RL/tsubasa/relay"
-
-	"github.com/AFK-in-RL/yamabiko/internal/traffic"
 )
 
 // streamRouter carries the TUN's new TCP connections as streams when the exit
@@ -39,9 +37,8 @@ import (
 type streamRouter struct {
 	opener atomic.Pointer[openerBox] // set once the client exists
 	engine injector
-	tcp    bool // TCP goes as streams
-	udp    bool // UDP goes as datagrams on streams
-	meter  *traffic.Meter
+	tcp    bool         // TCP goes as streams
+	udp    bool         // UDP goes as datagrams on streams
 	own    netip.Prefix // the adapter's network: what is for it goes as packets, from this end's own address
 	own6   netip.Prefix // and its IPv6 one, where IPv6 is carried
 
@@ -120,47 +117,24 @@ func (r *streamRouter) available(udp bool, dst netip.Addr) bool {
 
 // DialContext opens a stream for a connection the engine terminated, or for
 // datagrams for a UDP flow it did.
-func (r *streamRouter) DialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	return r.dial(network, addr, "")
-}
-
-// DialFlow is DialContext for a flow whose application-side socket is known:
-// local is the application's own address, "ip:port".
-func (r *streamRouter) DialFlow(ctx context.Context, network, local, addr string) (net.Conn, error) {
-	return r.dial(network, addr, local)
-}
-
-func (r *streamRouter) dial(network, addr, local string) (net.Conn, error) {
+func (r *streamRouter) DialContext(_ context.Context, network, addr string) (net.Conn, error) {
 	b := r.opener.Load()
 	if b == nil {
 		return nil, errors.New("yamabiko: no streams for " + network)
 	}
-	var c net.Conn
 	switch network {
 	case "tcp", "tcp4", "tcp6":
-		sc, err := b.OpenStream(addr)
-		if err != nil {
-			return nil, err
-		}
-		c = sc
+		return b.OpenStream(addr)
 	case "udp", "udp4", "udp6":
-		d, ok := b.streamOpener.(datagramOpener)
-		if !ok {
-			return nil, errors.New("yamabiko: no streams for " + network)
+		if d, ok := b.streamOpener.(datagramOpener); ok {
+			f, err := d.OpenUDP(addr)
+			if err != nil {
+				return nil, err
+			}
+			return &datagramConn{f: f, remote: addr}, nil
 		}
-		f, err := d.OpenUDP(addr)
-		if err != nil {
-			return nil, err
-		}
-		c = &datagramConn{f: f, remote: addr}
-	default:
-		return nil, errors.New("yamabiko: no streams for " + network)
 	}
-	if r.meter != nil {
-		proto, l, rm := flowOf(network, local, addr)
-		return &meterConn{Conn: c, m: r.meter, host: hostOnly(addr), route: traffic.RouteProxy, proto: proto, local: l, remote: rm, sni: true}, nil
-	}
-	return c, nil
+	return nil, errors.New("yamabiko: no streams for " + network)
 }
 
 func (r *streamRouter) RouteOutbound(pkt []byte) bool {

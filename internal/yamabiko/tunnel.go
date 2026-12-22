@@ -19,13 +19,12 @@ import (
 	"time"
 
 	"github.com/AFK-in-RL/tsubasa/conf"
-	"github.com/AFK-in-RL/tsubasa/nat"
 	"github.com/AFK-in-RL/tsubasa/netcfg"
 	"github.com/AFK-in-RL/tsubasa/relay"
 	"github.com/AFK-in-RL/tsubasa/streamconn"
+	"github.com/AFK-in-RL/tsubasa/tun"
 	"github.com/AFK-in-RL/yamabiko/internal/names"
 	"github.com/AFK-in-RL/yamabiko/internal/netstack"
-	"github.com/AFK-in-RL/yamabiko/internal/traffic"
 )
 
 // The adapter mode where the adapter is the system's.
@@ -153,7 +152,7 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	if doc.Bool("gateway.enabled", false) {
 		return errors.New("gateway.enabled needs an adapter of yamabiko's own")
 	}
-	if doc.Bool("apps.enabled", false) || len(doc.Strs("apps.direct"))+len(doc.Strs("apps.smart"))+len(doc.Strs("apps.proxy")) > 0 {
+	if doc.Bool("apps.enabled", false) {
 		return errors.New("rules by application ([apps]) need a system that says whose a connection is: not where the adapter is the system's")
 	}
 	pre, err := prepare(doc, false)
@@ -161,9 +160,9 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		return err
 	}
 	switch pre.tp {
-	case yamabikoTransportUDP, yamabikoTransportTCP, yamabikoTransportAutoTCP:
+	case yamabikoTransportUDP, yamabikoTransportTCP:
 	default:
-		return fmt.Errorf("transport = %q is not available where the adapter is the system's: udp, tcp or auto", pre.tp)
+		return fmt.Errorf("transport = %q is not available where the adapter is the system's: udp or tcp", pre.tp)
 	}
 	split, err := parseRouteSplit(doc.Str("route.split", ""))
 	if err != nil {
@@ -213,24 +212,11 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		return err
 	}
 
-	// The day's ledger: bytes by host and hour, tunnel or direct.
-	meter := traffic.New()
-	trafficPath := ""
-	if opt.StateDir != "" {
-		trafficPath = filepath.Join(opt.StateDir, "traffic.json")
-		_ = meter.Load(trafficPath) // missing or damaged: start the day empty
-	}
-	meter.SetChina(directSet.Contains)
-	if doc.Bool("traffic.lookup", true) {
-		go trafficLookup(ctx, meter)
-	}
-
 	sys := newSystemDevice(dev, blockIPv6(doc), carryIPv6(doc))
-	sys.meter = meter
 	toApps := sys.toApps
 
 	// Direct connections end in a stack here and are opened again outside.
-	outside, err := netstack.New(uint32(mtu), &meterDialer{dialer: outsideDialer, m: meter}, toApps)
+	outside, err := netstack.New(uint32(mtu), outsideDialer, toApps)
 	if err != nil {
 		return fmt.Errorf("direct engine: %v", err)
 	}
@@ -292,7 +278,6 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		if err != nil {
 			return fmt.Errorf("names: %v", err)
 		}
-		desk.SetNameObserver(func(name string, addrs []netip.Addr) { meter.Learn(name, addrs) })
 		// A resolver asked through the tunnel stays in it, whatever list's
 		// network holds its address.
 		through := throughResolvers(doc)
@@ -313,7 +298,6 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 
 	// TCP for the tunnel as streams, as with an adapter of yamabiko's own.
 	streams := newStreamRouter(nil, doc.Bool("streams.tcp", true), doc.Bool("streams.udp", false))
-	streams.meter = meter
 	streams.own = tunPrefix.Masked()
 	if tun6.IsValid() {
 		streams.own6 = tun6.Masked()
@@ -335,7 +319,7 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	sys.routers = append(sys.routers, dr, streams)
 	go sys.pump(ctx)
 
-	mux := relay.NewTunMuxOn(sys)
+	mux := newTunMux(sys)
 	port := mux.Port()
 	mux.Activate(port)
 	muxEnded := make(chan error, 1)
@@ -344,63 +328,24 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	clientCtx, stopFirst := context.WithCancel(ctx)
 	keepalive := doc.Dur("keepalive", 15*time.Second)
 	insecure := doc.Bool("tcp-insecure", false)
-	var tlsConf *tls.Config
-	if sni := strings.TrimSpace(doc.Str("tcp-sni", "")); sni != "" {
-		tlsConf = streamconn.ClientTLSConfig(sni, insecure)
-	}
-	mkUDP := func(p *relay.TunPort) relay.Transport {
-		return relay.NewPacketClient(p, addrs, cfg, keepalive)
-	}
-	mkTCP := func(p *relay.TunPort) relay.Transport {
-		return relay.NewStreamPacketClient(p, relay.StreamDialer(addrs[0].String(), tlsConf), cfg)
-	}
-	// transport = auto: UDP first, TCP/TLS when UDP does not answer; the
-	// watcher below then moves between them as the path says.
-	auto := pre.tp == yamabikoTransportAutoTCP && !haveNode
 	var client relay.Transport
-	started := false
 	switch {
 	case haveNode:
 		client = nodeClient(activeNodeBuild, addrs[0], port, insecure, keepalive)
 		exitNames = []string{activeNode.Name}
 		log.Printf("yamabiko: node %q via %s (tcp=%v obfs=%v)", activeNode.Name, activeNodeBuild.Addr, activeNodeBuild.UseTCP, activeNodeBuild.Cfg.Obfs)
-	case auto:
-		started = true
-		udp := mkUDP(port)
-		udpCtx, udpCancel := context.WithCancel(clientCtx)
-		defer udpCancel() // ends with the tunnel; a success keeps it running
-		udpDone := make(chan error, 1)
-		go func() { udpDone <- udp.Start(udpCtx) }()
-		select {
-		case err := <-udpDone:
-			if err != nil {
-				udpCancel()
-				stopFirst()
-				return err
-			}
-			client = udp
-			log.Printf("yamabiko: transport=auto -> UDP up -> %s", addrs[0])
-		case <-time.After(autoUDPTimeout):
-			udpCancel()
-			<-udpDone
-			tcp := mkTCP(port)
-			if err := tcp.Start(clientCtx); err != nil {
-				stopFirst()
-				return fmt.Errorf("transport=auto: UDP timed out and TCP/TLS: %v", err)
-			}
-			client = tcp
-			log.Printf("yamabiko: transport=auto -> UDP timed out, using TCP/TLS (tls=%v) -> %s", tlsConf != nil, addrs[0])
-		}
 	case pre.tp == yamabikoTransportTCP:
-		client = mkTCP(port)
-	default:
-		client = mkUDP(port)
-	}
-	if !started {
-		if err := client.Start(clientCtx); err != nil {
-			stopFirst()
-			return err
+		var tlsConf *tls.Config
+		if sni := strings.TrimSpace(doc.Str("tcp-sni", "")); sni != "" {
+			tlsConf = streamconn.ClientTLSConfig(sni, insecure)
 		}
+		client = relay.NewStreamPacketClient(port, relay.StreamDialer(addrs[0].String(), tlsConf), cfg)
+	default:
+		client = relay.NewPacketClient(port, addrs, cfg, keepalive)
+	}
+	if err := client.Start(clientCtx); err != nil {
+		stopFirst()
+		return err
 	}
 	live := newMovingTunnel(ctx, mux, client, port, stopFirst, movingParts{
 		doc: doc, cfg: cfg, nodes: nodes, haveNode: haveNode, active: exitNames[0],
@@ -408,9 +353,6 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 		hosts: func() *netcfg.HostRoutes { return nil }, systemAdapter: true,
 	})
 	streams.setOpener(live)
-	if auto {
-		go autoTransport(ctx, autoParts{live: live, udp: mkUDP, tcp: mkTCP})
-	}
 	if len(lanes) > 0 || desk != nil { // without lanes, a list may still name networks to refuse
 		_, routing, _ := laneRoutingOf(doc, desk) // validated by prepare
 		if desk != nil {
@@ -457,25 +399,8 @@ func RunTunnel(ctx context.Context, config []byte, dev relay.PacketIO, opt Tunne
 	}
 	log.Printf("yamabiko: the system's adapter: %s/%d mtu %d, %d networks to keep outside (route.split = %q), resolvers %v",
 		settings.Address, settings.Prefix, settings.MTU, len(settings.Outside), split, settings.DNS)
-	// The ledger is written every 30 seconds, and once at the end, so a
-	// restart on the same day picks the day up where it was.
-	if trafficPath != "" {
-		go func() {
-			t := time.NewTicker(30 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					_ = meter.Save(trafficPath)
-					return
-				case <-t.C:
-					_ = meter.Save(trafficPath)
-				}
-			}
-		}()
-	}
 	if ready != nil {
-		ready(settings, &Tunnel{control: newControl(live, live.names, "", nil, outside, desk, stop, meter, streams.DialContext)})
+		ready(settings, &Tunnel{control: newControl(live, live.names, "", nil, outside, desk, stop)})
 	}
 
 	select {
@@ -497,8 +422,7 @@ type systemDevice struct {
 	routers relay.Routers
 	refuse6 bool
 	carry6  bool
-	v6      v6Refuser
-	meter   *traffic.Meter
+	v6      tun.Refuser6
 
 	fromApps chan []byte // read from the adapter, for the tunnel
 	inside   chan []byte // sent from a stack of this program's, for the tunnel
@@ -536,7 +460,7 @@ func (d *systemDevice) pump(ctx context.Context) {
 		}
 		if pkt[0]>>4 == 6 && !d.carry6 {
 			if d.refuse6 {
-				if reply := d.v6.refuse(pkt, time.Now()); reply != nil {
+				if reply := d.v6.Refuse(pkt, time.Now()); reply != nil {
 					_ = d.toApps(reply)
 				}
 			}
@@ -544,14 +468,6 @@ func (d *systemDevice) pump(ctx context.Context) {
 		}
 		if !d.routers.RouteOutbound(pkt) {
 			continue
-		}
-		if d.meter != nil {
-			if _, dst, ok := ipv4Ends(pkt); ok {
-				d.meter.Add(dst, traffic.RouteProxy, uint64(len(pkt)), 0)
-			}
-			if proto, local, remote, ok := traffic.PacketFlow(pkt, false); ok {
-				d.meter.AddFlow(proto, local, remote, traffic.RouteProxy, uint64(len(pkt)), 0)
-			}
 		}
 		select {
 		case d.fromApps <- append([]byte(nil), pkt...):
@@ -650,14 +566,6 @@ func (d *systemDevice) WritePacket(pkt []byte) error {
 	if !d.routers.RouteInbound(pkt) {
 		return nil
 	}
-	if d.meter != nil {
-		if src, _, ok := ipv4Ends(pkt); ok {
-			d.meter.Add(src, traffic.RouteProxy, 0, uint64(len(pkt)))
-		}
-		if proto, local, remote, ok := traffic.PacketFlow(pkt, true); ok {
-			d.meter.AddFlow(proto, local, remote, traffic.RouteProxy, 0, uint64(len(pkt)))
-		}
-	}
 	return d.toApps(pkt)
 }
 
@@ -744,34 +652,6 @@ func (d *systemDevice) toApps(pkt []byte) error {
 }
 
 func (d *systemDevice) Close() error { return nil } // the adapter is the system's to close
-
-// v6Refuser answers an IPv6 packet so that its sender fails at once and falls
-// back to IPv4: a TCP segment with a reset, anything else with an ICMPv6 "no
-// route", those at no more than 64 a second (as relay does for its own
-// adapter).
-type v6Refuser struct {
-	tokens float64
-	last   time.Time
-}
-
-func (s *v6Refuser) refuse(pkt []byte, now time.Time) []byte {
-	if rst := nat.Reset6(pkt); rst != nil {
-		return rst
-	}
-	const burst = 64
-	if s.last.IsZero() {
-		s.tokens = burst
-	} else if s.tokens += burst * now.Sub(s.last).Seconds(); s.tokens > burst {
-		s.tokens = burst
-	}
-	s.last = now
-	reply := nat.Unreachable6(pkt)
-	if reply == nil || s.tokens < 1 {
-		return nil
-	}
-	s.tokens--
-	return reply
-}
 
 // directRouter sends out from here what is not for the tunnel, and holds the
 // names desk's single addresses, which on a desktop are routes of the system:
