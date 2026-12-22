@@ -13,7 +13,7 @@ echo "building arm64 release APK"
 flutter pub get
 flutter build apk --release --target-platform android-arm64 --split-per-abi
 ls -lh build/app/outputs/flutter-apk/
-cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Marmot-310-arm64.apk"
+cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Marmot-310-coexist-arm64.apk"
 mkdir -p "$RUNNER_TEMP/artup" && cd "$RUNNER_TEMP/artup"
 npm init -y >/dev/null 2>&1
 npm install --no-audit --no-fund @actions/artifact@2 >/dev/null 2>&1 || npm install --no-audit --no-fund @actions/artifact
@@ -21,7 +21,7 @@ cat > up.js <<'JS'
 const {DefaultArtifactClient} = require('@actions/artifact');
 (async () => {
   const client = new DefaultArtifactClient();
-  const r = await client.uploadArtifact('Marmot-310-arm64', [process.env.GITHUB_WORKSPACE + '/Marmot-310-arm64.apk'], process.env.GITHUB_WORKSPACE);
+  const r = await client.uploadArtifact('Marmot-310-coexist-arm64', [process.env.GITHUB_WORKSPACE + '/Marmot-310-coexist-arm64.apk'], process.env.GITHUB_WORKSPACE);
   console.log('APK_ARTIFACT_UPLOADED', JSON.stringify(r));
 })().catch(e => { console.error('UPLOAD_FAILED', e); process.exit(1); });
 JS
@@ -55,9 +55,9 @@ adb shell chmod 755 /data/local/tmp/httpget
 # keep granting it while the test's own install runs.
 flutter build apk --debug
 adb install -r build/app/outputs/flutter-apk/app-debug.apk
-adb shell appops set dev.yamabiko.yamabiko_trial ACTIVATE_VPN allow
+adb shell appops set dev.yamabiko.yamabiko_trial.p310 ACTIVATE_VPN allow
 ( for _ in $(seq 1 90); do
-    adb shell appops set dev.yamabiko.yamabiko_trial ACTIVATE_VPN allow 2>/dev/null || true
+    adb shell appops set dev.yamabiko.yamabiko_trial.p310 ACTIVATE_VPN allow 2>/dev/null || true
     sleep 1
   done ) &
 GRANT_PID=$!
