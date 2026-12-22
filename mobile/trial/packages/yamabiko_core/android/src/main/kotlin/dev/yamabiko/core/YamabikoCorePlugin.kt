@@ -252,7 +252,7 @@ class YamabikoCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
             mobile.Mobile.clearTunnelError()
         } catch (_: Throwable) {
         }
-        val i = Intent().setClassName(ctx.packageName, "${ctx.packageName}.YamabikoVpnService")
+        val i = Intent().setClassName(ctx.packageName, "dev.yamabiko.yamabiko_trial.YamabikoVpnService")
         i.putExtra("config", config)
         if (perAppMode.isNotEmpty()) i.putExtra("perAppMode", perAppMode)
         if (perApp.isNotEmpty()) i.putStringArrayListExtra("perApp", ArrayList(perApp))
@@ -327,7 +327,7 @@ class YamabikoCorePlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activ
         // the tunnel from inside.
         ctx.startService(
             Intent()
-                .setClassName(ctx.packageName, "${ctx.packageName}.YamabikoVpnService")
+                .setClassName(ctx.packageName, "dev.yamabiko.yamabiko_trial.YamabikoVpnService")
                 .putExtra("stop", true),
         )
         vpnRunning = false
