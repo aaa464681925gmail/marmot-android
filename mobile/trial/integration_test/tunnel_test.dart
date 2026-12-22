@@ -76,7 +76,8 @@ void main() {
             obfs: false,
             fec: false,
             paths: 1,
-            transport: 'udp',
+            // No transport: the imported-link default (auto), which the
+            // config must render as udp for the 310 adapter core.
           ).toJson(),
         ]),
       );

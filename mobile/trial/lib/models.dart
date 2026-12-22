@@ -146,7 +146,13 @@ class NodeConfig {
     } else {
       q['obfs'] = obfs ? (obfsPrefix == 'tls' ? 'tls' : 'quic') : 'none';
     }
-    if (transport != 'auto') q['transport'] = transport;
+    // The core reads a link with no transport as udp, and rejects
+    // transport=auto; write the effective one when it is not udp.
+    final effectiveTransport = switch (transport) {
+      'udp' || 'tcp' => transport,
+      _ => look == 'tls' ? 'tcp' : 'udp',
+    };
+    if (effectiveTransport != 'udp') q['transport'] = effectiveTransport;
     if (paths != 4) q['paths'] = '$paths';
     if (hop.isNotEmpty) q['hop'] = hop;
     if (sni.isNotEmpty) q['sni'] = sni;
