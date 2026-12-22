@@ -167,11 +167,8 @@ String buildConfig(
   }
   b.writeln('');
 
-  // The ledger: with lookup on, the core asks ip-api.com who owns the
-  // addresses it has no name for and the app shows that under them.
-  b
-    ..writeln('[traffic]')
-    ..writeln('lookup = ${batterySaver ? false : ipLookup}');
+  // 310 core rejects the old [traffic] lookup key; ipLookup is kept as a
+  // parameter for callers but no longer written into the config.
 
   // Lanes: each set to a node by name; a name rule that ends in a lane's name
   // sends what it rules through the tunnel by that node.
