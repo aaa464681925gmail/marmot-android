@@ -8,6 +8,28 @@ set -euo pipefail
 
 cd "$GITHUB_WORKSPACE/mobile/trial"
 
+# --- arm64 release APK, uploaded as artifact via @actions/artifact ---
+echo "building arm64 release APK"
+flutter pub get
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+ls -lh build/app/outputs/flutter-apk/
+cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/Marmot-310-arm64.apk"
+mkdir -p "$RUNNER_TEMP/artup" && cd "$RUNNER_TEMP/artup"
+npm init -y >/dev/null 2>&1
+npm install --no-audit --no-fund @actions/artifact@2 >/dev/null 2>&1 || npm install --no-audit --no-fund @actions/artifact
+cat > up.js <<'JS'
+const {DefaultArtifactClient} = require('@actions/artifact');
+(async () => {
+  const client = new DefaultArtifactClient();
+  const r = await client.uploadArtifact('Marmot-310-arm64', [process.env.GITHUB_WORKSPACE + '/Marmot-310-arm64.apk'], process.env.GITHUB_WORKSPACE);
+  console.log('APK_ARTIFACT_UPLOADED', JSON.stringify(r));
+})().catch(e => { console.error('UPLOAD_FAILED', e); process.exit(1); });
+JS
+node up.js
+cd "$GITHUB_WORKSPACE/mobile/trial"
+echo "APK_DONE"
+# --- end APK ---
+
 # The exit (UDP on the host's loopback: the emulator reaches it as
 # 10.0.2.2, its NAT's alias for the host) serves a page and echoes UDP. The
 # page is fetched from the shell's uid — which takes the system VPN — to see
