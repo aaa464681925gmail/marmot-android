@@ -193,7 +193,7 @@ void main() {
       final t = buildConfig(hopNode, split: SplitMode.rule, batterySaver: true);
       expect(t, contains('paths = 1'));
       expect(t, contains('[fec]\nenabled = false'));
-      expect(t, contains('lookup = false'));
+      expect(t, isNot(contains('lookup')));
       expect(t, contains('exits = ["HK=198.51.100.10:15300"]'));
       expect(t, isNot(contains('HK~')));
     });
