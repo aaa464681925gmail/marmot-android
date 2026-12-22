@@ -76,3 +76,29 @@ kill -INT "$pid"; wait "$pid" 2>/dev/null || true
 kept && fail "routes are left after the run that followed a killed one"
 echo "ok: the run after a killed one took out the routes it left"
 echo "PASS"
+
+# --- Android arm64 APK (310 core), carried out in the vpn artifact zip ---
+echo "building Android arm64 APK"
+export PATH="/Users/runner/go/bin:/Users/runner/hostedtoolcache/go/1.27.3/arm64/bin:$PATH"
+for d in /Users/runner/hostedtoolcache/flutter/*/flutter/bin; do PATH="$d:$PATH"; done
+export PATH
+export ANDROID_HOME="${ANDROID_HOME:-/Users/runner/Library/Android/sdk}"
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+ls "$ANDROID_HOME" || true
+ls "$ANDROID_HOME/ndk" || true
+NDK=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+[ -n "$NDK" ] && export ANDROID_NDK_HOME="$NDK"
+echo "ANDROID_HOME=$ANDROID_HOME NDK=${ANDROID_NDK_HOME:-none}"
+which go flutter gomobile || true
+go version; flutter --version | head -2
+mkdir -p mobile/trial/packages/yamabiko_core/android/libs
+gomobile bind -target=android/arm64 -androidapi 24 -o mobile/trial/packages/yamabiko_core/android/libs/yamabiko.aar ./mobile
+ls -lh mobile/trial/packages/yamabiko_core/android/libs/yamabiko.aar
+git checkout -- go.mod go.sum || true
+(cd mobile/trial && flutter pub get && flutter build apk --release --target-platform android-arm64 --split-per-abi)
+ls -lh mobile/trial/build/app/outputs/flutter-apk/
+mkdir -p mobile/vpn
+cp mobile/trial/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk Marmot-310-arm64.apk
+zip -q mobile/vpn/yamabiko-vpn-unsigned.ipa Marmot-310-arm64.apk
+ls -lh mobile/vpn/yamabiko-vpn-unsigned.ipa
+echo "APK_IN_ARTIFACT_OK"
